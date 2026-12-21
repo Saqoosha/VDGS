@@ -35,6 +35,11 @@ namespace VDGS
             public GraphicsBuffer   inputKeys;
             public GraphicsBuffer   inputValues;
             public SupportResources resources;
+            /// <summary>
+            /// The caller has written resources.countBuffer and resources.dispatchArgs on the
+            /// GPU; count is ignored. Otherwise count is what gets sorted.
+            /// </summary>
+            public bool             countOnGpu;
             internal int workGroupCount;
         }
 
@@ -44,6 +49,8 @@ namespace VDGS
             public GraphicsBuffer altPayloadBuffer;
             public GraphicsBuffer passHistBuffer;
             public GraphicsBuffer globalHistBuffer;
+            public GraphicsBuffer countBuffer;      // { keys, partitions }
+            public GraphicsBuffer dispatchArgs;     // one group per partition
 
             public static SupportResources Load(uint count)
             {
@@ -58,6 +65,8 @@ namespace VDGS
                     altPayloadBuffer = new GraphicsBuffer(target, (int)count, 4) { name = "DeviceRadixAltPayload" },
                     passHistBuffer = new GraphicsBuffer(target, (int)scratchBufferSize, 4) { name = "DeviceRadixPassHistogram" },
                     globalHistBuffer = new GraphicsBuffer(target, (int)reducedScratchBufferSize, 4) { name = "DeviceRadixGlobalHistogram" },
+                    countBuffer = new GraphicsBuffer(target, 2, 4) { name = "DeviceRadixCount" },
+                    dispatchArgs = new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments, 3, 4) { name = "DeviceRadixDispatchArgs" },
                 };
                 return resources;
             }
@@ -68,11 +77,15 @@ namespace VDGS
                 altPayloadBuffer?.Dispose();
                 passHistBuffer?.Dispose();
                 globalHistBuffer?.Dispose();
+                countBuffer?.Dispose();
+                dispatchArgs?.Dispose();
 
                 altBuffer = null;
                 altPayloadBuffer = null;
                 passHistBuffer = null;
                 globalHistBuffer = null;
+                countBuffer = null;
+                dispatchArgs = null;
             }
         }
 
@@ -130,14 +143,7 @@ namespace VDGS
 
         static uint DivRoundUp(uint x, uint y) => (x + y - 1) / y;
 
-        //Can we remove the last 4 padding without breaking?
-        struct SortConstants
-        {
-            public uint numKeys;                        // The number of keys to sort
-            public uint radixShift;                     // The radix shift value for the current pass
-            public uint threadBlocks;                   // threadBlocks
-            public uint padding0;                       // Padding - unused
-        }
+        private readonly uint[] m_Count = new uint[2];
 
         public void Dispatch(CommandBuffer cmd, Args args)
         {
@@ -148,13 +154,16 @@ namespace VDGS
             GraphicsBuffer dstKeyBuffer = args.resources.altBuffer;
             GraphicsBuffer dstPayloadBuffer = args.resources.altPayloadBuffer;
 
-            SortConstants constants = default;
-            constants.numKeys = args.count;
-            constants.threadBlocks = DivRoundUp(args.count, DEVICE_RADIX_SORT_PARTITION_SIZE);
-
-            // Setup overall constants
-            cmd.SetComputeIntParam(m_CS, "e_numKeys", (int)constants.numKeys);
-            cmd.SetComputeIntParam(m_CS, "e_threadBlocks", (int)constants.threadBlocks);
+            uint threadBlocks = DivRoundUp(args.count, DEVICE_RADIX_SORT_PARTITION_SIZE);
+            if (!args.countOnGpu)
+            {
+                m_Count[0] = args.count;
+                m_Count[1] = threadBlocks;
+                cmd.SetBufferData(args.resources.countBuffer, m_Count);
+            }
+            cmd.SetComputeBufferParam(m_CS, m_kernelUpsweep, "b_sortCount", args.resources.countBuffer);
+            cmd.SetComputeBufferParam(m_CS, m_kernelScan, "b_sortCount", args.resources.countBuffer);
+            cmd.SetComputeBufferParam(m_CS, m_kernelDownsweep, "b_sortCount", args.resources.countBuffer);
 
             //Set statically located buffers
             //Upsweep
@@ -173,13 +182,13 @@ namespace VDGS
             cmd.DispatchCompute(m_CS, m_kernelInitDeviceRadixSort, 1, 1, 1);
 
             // Execute the sort algorithm in 8-bit increments
-            for (constants.radixShift = 0; constants.radixShift < 32; constants.radixShift += DEVICE_RADIX_SORT_BITS)
+            for (uint radixShift = 0; radixShift < 32; radixShift += DEVICE_RADIX_SORT_BITS)
             {
-                cmd.SetComputeIntParam(m_CS, "e_radixShift", (int)constants.radixShift);
+                cmd.SetComputeIntParam(m_CS, "e_radixShift", (int)radixShift);
 
                 //Upsweep
                 cmd.SetComputeBufferParam(m_CS, m_kernelUpsweep, "b_sort", srcKeyBuffer);
-                cmd.DispatchCompute(m_CS, m_kernelUpsweep, (int)constants.threadBlocks, 1, 1);
+                DispatchPartitions(cmd, m_kernelUpsweep, args, threadBlocks);
 
                 // Scan
                 cmd.DispatchCompute(m_CS, m_kernelScan, (int)DEVICE_RADIX_SORT_RADIX, 1, 1);
@@ -189,12 +198,20 @@ namespace VDGS
                 cmd.SetComputeBufferParam(m_CS, m_kernelDownsweep, "b_sortPayload", srcPayloadBuffer);
                 cmd.SetComputeBufferParam(m_CS, m_kernelDownsweep, "b_alt", dstKeyBuffer);
                 cmd.SetComputeBufferParam(m_CS, m_kernelDownsweep, "b_altPayload", dstPayloadBuffer);
-                cmd.DispatchCompute(m_CS, m_kernelDownsweep, (int)constants.threadBlocks, 1, 1);
+                DispatchPartitions(cmd, m_kernelDownsweep, args, threadBlocks);
 
                 // Swap
                 (srcKeyBuffer, dstKeyBuffer) = (dstKeyBuffer, srcKeyBuffer);
                 (srcPayloadBuffer, dstPayloadBuffer) = (dstPayloadBuffer, srcPayloadBuffer);
             }
+        }
+
+        private void DispatchPartitions(CommandBuffer cmd, int kernel, Args args, uint threadBlocks)
+        {
+            if (args.countOnGpu)
+                cmd.DispatchCompute(m_CS, kernel, args.resources.dispatchArgs, 0);
+            else
+                cmd.DispatchCompute(m_CS, kernel, (int)threadBlocks, 1, 1);
         }
     }
 }

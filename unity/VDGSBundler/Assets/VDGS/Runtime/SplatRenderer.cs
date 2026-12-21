@@ -217,6 +217,10 @@ namespace VDGS
         internal static readonly int SplatSortDistances = Shader.PropertyToID("_SplatSortDistances");
         internal static readonly int SplatRun = Shader.PropertyToID("_SplatRun");
         internal static readonly int RunInfo = Shader.PropertyToID("_RunInfo");
+        internal static readonly int VisibleDistances = Shader.PropertyToID("_VisibleDistances");
+        internal static readonly int VisibleBlocks = Shader.PropertyToID("_VisibleBlocks");
+        internal static readonly int VisibleSortCount = Shader.PropertyToID("_VisibleSortCount");
+        internal static readonly int VisibleSortArgs = Shader.PropertyToID("_VisibleSortArgs");
         internal static readonly int SortCount = Shader.PropertyToID("_SortCount");
         internal static readonly int SplatActiveCount = Shader.PropertyToID("_SplatActiveCount");
         internal static readonly int MatrixMV = Shader.PropertyToID("_MatrixMV");
@@ -309,6 +313,8 @@ namespace VDGS
         // Matches GaussianCutout.ShaderData: Matrix4x4 + uint.
         private const int kCutoutDataSize = 68;
         private const int kGpuViewDataSize = 40;
+        // GROUP_SIZE in SplatUtilities.compute.
+        private const int kVisibleBlockSize = 1024;
 
         // Kernel order must match the #pragma kernel order in SplatUtilities.compute.
         private enum KernelIndices
@@ -329,6 +335,7 @@ namespace VDGS
         private Texture m_GpuColorData;
         internal GraphicsBuffer m_GpuChunks;
         private GraphicsBuffer m_GpuVisibleCount;
+        private GraphicsBuffer m_GpuVisibleBlocks;   // null for a capture with levels
         private GraphicsBuffer m_GpuChunkRadius;
         internal GraphicsBuffer m_GpuDrawArgs;   // read by the render system's indirect draw
         internal bool m_GpuChunksValid;
@@ -511,6 +518,8 @@ namespace VDGS
                 // Nothing to bind and nothing to select: without VDGS_LOD the shader never
                 // names these buffers, so a capture with one level allocates neither.
                 m_LodSelector = null;
+                m_GpuVisibleBlocks = new GraphicsBuffer(GraphicsBuffer.Target.Structured,
+                    (m_SplatCount + kVisibleBlockSize - 1) / kVisibleBlockSize, 4) { name = "VDGS VisibleBlocks" };
                 return;
             }
 
@@ -846,12 +855,27 @@ namespace VDGS
                 m_NeedCompact = false;
             }
 
-            cmd.SetComputeBufferParam(cs, kReset, Props.SplatVisibleCount, m_GpuVisibleCount);
-            cmd.DispatchCompute(cs, kReset, 1, 1, 1);
+            // Without levels only the visible splats are sorted; see CSCalcDistancesVisible.
+            bool visibleOnly = m_LodSelector == null;
+            int k;
+            if (visibleOnly)
+            {
+                k = cs.FindKernel("CSCalcDistancesVisible");
+                // The sort's scratch keys are free until it runs, so they hold the distances
+                // in splat order and no extra per-splat buffer is needed.
+                cmd.SetComputeBufferParam(cs, k, Props.VisibleDistances, m_SorterArgs.resources.altBuffer);
+                cmd.SetComputeBufferParam(cs, k, Props.VisibleBlocks, m_GpuVisibleBlocks);
+            }
+            else
+            {
+                cmd.SetComputeBufferParam(cs, kReset, Props.SplatVisibleCount, m_GpuVisibleCount);
+                cmd.DispatchCompute(cs, kReset, 1, 1, 1);
 
-            int k = (int)KernelIndices.CalcDistances;
-            cmd.SetComputeBufferParam(cs, k, Props.SplatSortDistances, m_GpuSortDistances);
-            cmd.SetComputeBufferParam(cs, k, Props.SplatSortKeys, m_GpuSortKeys);
+                k = (int)KernelIndices.CalcDistances;
+                cmd.SetComputeBufferParam(cs, k, Props.SplatSortDistances, m_GpuSortDistances);
+                cmd.SetComputeBufferParam(cs, k, Props.SplatSortKeys, m_GpuSortKeys);
+                cmd.SetComputeBufferParam(cs, k, Props.SplatVisibleCount, m_GpuVisibleCount);
+            }
             cmd.SetComputeBufferParam(cs, k, Props.SplatChunks, m_GpuChunks);
             cmd.SetComputeBufferParam(cs, k, Props.SplatPos, m_GpuPosData);
             // The whole format word, not just the position part. LoadSplatPos only reads
@@ -869,15 +893,32 @@ namespace VDGS
             cmd.SetComputeIntParam(cs, Props.SplatCount, m_SplatCount);
             cmd.SetComputeIntParam(cs, Props.SortCount, m_SortCount);
             cmd.SetComputeIntParam(cs, Props.SplatChunkCount, m_GpuChunksValid ? m_GpuChunks.count : 0);
-            cmd.SetComputeBufferParam(cs, k, Props.SplatVisibleCount, m_GpuVisibleCount);
             SetCullParams(cmd, cs, k, cam, matrix);
             BindLod(cmd, cs, k);
 
             cs.GetKernelThreadGroupSizes(k, out uint gsX, out _, out _);
             cmd.DispatchCompute(cs, k, (m_SortCount + (int)gsX - 1) / (int)gsX, 1, 1);
 
+            if (visibleOnly)
+            {
+                int kScan = cs.FindKernel("CSScanVisible");
+                cmd.SetComputeBufferParam(cs, kScan, Props.VisibleBlocks, m_GpuVisibleBlocks);
+                cmd.SetComputeBufferParam(cs, kScan, Props.SplatVisibleCount, m_GpuVisibleCount);
+                cmd.SetComputeBufferParam(cs, kScan, Props.VisibleSortCount, m_SorterArgs.resources.countBuffer);
+                cmd.SetComputeBufferParam(cs, kScan, Props.VisibleSortArgs, m_SorterArgs.resources.dispatchArgs);
+                cmd.DispatchCompute(cs, kScan, 1, 1, 1);
+
+                int kGather = cs.FindKernel("CSCompactVisible");
+                cmd.SetComputeBufferParam(cs, kGather, Props.VisibleDistances, m_SorterArgs.resources.altBuffer);
+                cmd.SetComputeBufferParam(cs, kGather, Props.VisibleBlocks, m_GpuVisibleBlocks);
+                cmd.SetComputeBufferParam(cs, kGather, Props.SplatSortDistances, m_GpuSortDistances);
+                cmd.SetComputeBufferParam(cs, kGather, Props.SplatSortKeys, m_GpuSortKeys);
+                cmd.DispatchCompute(cs, kGather, (m_SortCount + (int)gsX - 1) / (int)gsX, 1, 1);
+            }
+
             // Only the compacted range is sorted; the buffers stay sized for every
             // resident splat so a selection that grows needs no reallocation.
+            m_SorterArgs.countOnGpu = visibleOnly;
             m_SorterArgs.count = (uint)m_SortCount;
             m_Sorter.Dispatch(cmd, m_SorterArgs);
 
@@ -917,6 +958,7 @@ namespace VDGS
             DisposeBuffer(ref m_GpuSplatRun);
             DisposeBuffer(ref m_GpuRunInfo);
             DisposeBuffer(ref m_GpuActiveCount);
+            DisposeBuffer(ref m_GpuVisibleBlocks);
             m_LodSelector = null;
             m_SorterArgs.resources.Dispose();
 

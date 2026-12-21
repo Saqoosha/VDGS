@@ -22,6 +22,9 @@
 #pragma kernel CSPrepareDrawArgs
 #pragma kernel CSResetActiveCount
 #pragma kernel CSCompactActive
+#pragma kernel CSCalcDistancesVisible
+#pragma kernel CSScanVisible
+#pragma kernel CSCompactVisible
 
 // One variant with the level-of-detail buffers, one without - see GaussianSplatting.hlsl.
 #pragma multi_compile _ VDGS_LOD
@@ -169,6 +172,134 @@ void CSCalcDistances (uint3 id : SV_DispatchThreadID)
     uint waveVisible = WaveActiveCountBits(!culled);
     if (WaveIsFirstLane() && waveVisible > 0)
         InterlockedAdd(_SplatVisibleCount[0], waveVisible);
+}
+
+// Sorting only the visible splats, for captures without levels of detail.
+//
+// CSCalcDistances above parks the culled splats behind the visible ones and lets the sort
+// carry all of them. These three passes drop them first: distances in splat order, a prefix
+// sum over the visible count of each block, then a gather into the front of the sort's input.
+// The sort is dispatched indirectly with the visible count.
+//
+// The gather keeps splat order on purpose. Appending through one atomic counter is shorter,
+// but its order changes from frame to frame, and splats at equal depth would swap with it.
+//
+// Captures with levels stay on CSCalcDistances: their key buffer holds the selected set
+// between frames, and the gather would overwrite it.
+RWStructuredBuffer<uint> _VisibleDistances;  // per splat, in splat order; culled = 0xFFFFFFFF
+RWStructuredBuffer<uint> _VisibleBlocks;     // per GROUP_SIZE splats: count, then exclusive sum
+RWStructuredBuffer<uint> _VisibleSortCount;  // b_sortCount of the radix sort
+RWStructuredBuffer<uint> _VisibleSortArgs;   // indirect dispatch, one group per partition
+
+groupshared uint g_visibleInBlock;
+groupshared uint g_visibleSum[GROUP_SIZE];
+groupshared uint g_visibleMask[GROUP_SIZE / 32];
+groupshared uint g_visibleMaskBase[GROUP_SIZE / 32];
+
+[numthreads(GROUP_SIZE,1,1)]
+void CSCalcDistancesVisible (uint3 id : SV_DispatchThreadID, uint gtid : SV_GroupIndex, uint3 gid : SV_GroupID)
+{
+    if (gtid == 0)
+        g_visibleInBlock = 0;
+    GroupMemoryBarrierWithGroupSync();
+
+    uint idx = id.x;
+    if (idx < _SortCount)
+    {
+        float3 posObj = LoadSplatPos(idx);
+        bool visible = !SplatCulled(posObj, idx);
+        float z = mul(_MatrixMV, float4(posObj, 1)).z;
+        _VisibleDistances[idx] = visible ? FloatToSortableUint(z) : 0xFFFFFFFFu;
+        uint waveVisible = WaveActiveCountBits(visible);
+        if (WaveIsFirstLane())
+            InterlockedAdd(g_visibleInBlock, waveVisible);
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    if (gtid == 0)
+        _VisibleBlocks[gid.x] = g_visibleInBlock;
+}
+
+/// One group for the whole capture: each thread sums a run of blocks, the group turns the
+/// runs into a prefix sum, and each thread writes its run back as exclusive offsets.
+[numthreads(GROUP_SIZE,1,1)]
+void CSScanVisible (uint gtid : SV_GroupIndex)
+{
+    uint blocks = (_SortCount + GROUP_SIZE - 1) / GROUP_SIZE;
+    uint run = (blocks + GROUP_SIZE - 1) / GROUP_SIZE;
+    uint first = gtid * run;
+    uint last = min(first + run, blocks);
+
+    uint own = 0;
+    uint i;
+    for (i = first; i < last; ++i)
+        own += _VisibleBlocks[i];
+    g_visibleSum[gtid] = own;
+    GroupMemoryBarrierWithGroupSync();
+
+    for (uint step = 1; step < GROUP_SIZE; step <<= 1)
+    {
+        uint left = gtid >= step ? g_visibleSum[gtid - step] : 0;
+        GroupMemoryBarrierWithGroupSync();
+        g_visibleSum[gtid] += left;
+        GroupMemoryBarrierWithGroupSync();
+    }
+
+    uint offset = g_visibleSum[gtid] - own;
+    for (i = first; i < last; ++i)
+    {
+        uint count = _VisibleBlocks[i];
+        _VisibleBlocks[i] = offset;
+        offset += count;
+    }
+
+    if (gtid == GROUP_SIZE - 1)
+    {
+        uint total = g_visibleSum[gtid];
+        uint partitions = (total + PART_SIZE - 1) / PART_SIZE;
+        _SplatVisibleCount[0] = total;
+        _VisibleSortCount[0] = total;
+        _VisibleSortCount[1] = partitions;
+        _VisibleSortArgs[0] = partitions;
+        _VisibleSortArgs[1] = 1;
+        _VisibleSortArgs[2] = 1;
+    }
+}
+
+[numthreads(GROUP_SIZE,1,1)]
+void CSCompactVisible (uint3 id : SV_DispatchThreadID, uint gtid : SV_GroupIndex, uint3 gid : SV_GroupID)
+{
+    uint word = gtid / 32;
+    uint bit = 1u << (gtid & 31);
+    if (gtid < GROUP_SIZE / 32)
+        g_visibleMask[gtid] = 0;
+    GroupMemoryBarrierWithGroupSync();
+
+    uint idx = id.x;
+    uint key = 0xFFFFFFFFu;
+    if (idx < _SortCount)
+        key = _VisibleDistances[idx];
+    bool visible = key != 0xFFFFFFFFu;
+    if (visible)
+        InterlockedOr(g_visibleMask[word], bit);
+    GroupMemoryBarrierWithGroupSync();
+
+    if (gtid < GROUP_SIZE / 32)
+    {
+        uint before = 0;
+        for (uint w = 0; w < gtid; ++w)
+            before += countbits(g_visibleMask[w]);
+        g_visibleMaskBase[gtid] = before;
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    if (visible)
+    {
+        uint slot = _VisibleBlocks[gid.x] + g_visibleMaskBase[word]
+                  + countbits(g_visibleMask[word] & (bit - 1));
+        _SplatSortDistances[slot] = key;
+        _SplatSortKeys[slot] = idx;
+    }
 }
 
 [numthreads(GROUP_SIZE,1,1)]
