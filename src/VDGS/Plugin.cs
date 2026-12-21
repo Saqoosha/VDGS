@@ -46,6 +46,7 @@ namespace VDGS
         private PerfLog m_Perf;
 
         private TrackBindings m_Bindings;
+        private BepInEx.Configuration.ConfigEntry<bool> m_FastColour;
         private string m_CurrentTrack;
         private bool m_SaidCannotDraw;
         private float m_TrackPollTimer;
@@ -70,6 +71,10 @@ namespace VDGS
 
             Log.LogInfo("VDGS injected. Probe log: " + Probe.LogPath);
             Probe.Write("Awake");
+
+            m_FastColour = Config.Bind("Render", "FastColour", false,
+                "Blend splats in 8 bits instead of half float: faster, slightly darker, faint steps in dark areas.");
+            SplatRenderer.FastColour = m_FastColour.Value;
 
             LoadShaders();
             StartWebControl();
@@ -104,6 +109,7 @@ namespace VDGS
                     SetCollisionView = ApplyCollisionView,
                     SetOrientation = ApplyOrientation,
                     SetLod = ApplyLod,
+                    SetFastColour = on => { m_FastColour.Value = on; SplatRenderer.FastColour = on; },
                 };
                 if (!m_Web.Start(WebControl.kDefaultPort, report))
                 {
@@ -178,6 +184,7 @@ namespace VDGS
             {
                 { "track", m_CurrentTrack },
                 { "loaded", loaded },
+                { "fastColour", SplatRenderer.FastColour },
                 { "available", available },
                 { "bindings", m_Bindings.All() },
             };

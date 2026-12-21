@@ -20,6 +20,8 @@ namespace VDGS
 
         internal static Shader SplatShader { get; private set; }
         internal static Shader CompositeShader { get; private set; }
+        /// <summary>Closes pixels that are already opaque, between draw batches.</summary>
+        internal static Shader SaturatedShader { get; private set; }
         internal static Shader DebugPointsShader { get; private set; }
         internal static Shader DebugBoxesShader { get; private set; }
         /// <summary>Flat unlit colour, used for the backdrop box (see SplatBackdrop).</summary>
@@ -28,7 +30,8 @@ namespace VDGS
         internal static Shader PanoSkyShader { get; private set; }
         internal static ComputeShader SplatUtilities { get; private set; }
 
-        internal static bool Loaded => SplatShader != null && CompositeShader != null && SplatUtilities != null;
+        internal static bool Loaded => SplatShader != null && CompositeShader != null
+                                       && SaturatedShader != null && SplatUtilities != null;
 
         /// <summary>
         /// Whether this machine can actually draw a capture, as opposed to having found
@@ -100,6 +103,7 @@ namespace VDGS
 
             SplatShader = Find(byName, "Gaussian Splatting/Render Splats", "RenderGaussianSplats");
             CompositeShader = Find(byName, "Gaussian Splatting/Composite", "GaussianComposite");
+            SaturatedShader = Find(byName, "Hidden/Gaussian Splatting/Saturated", "GaussianSaturated");
             DebugPointsShader = Find(byName, "Gaussian Splatting/Debug/Render Points", "GaussianDebugRenderPoints");
             DebugBoxesShader = Find(byName, "Gaussian Splatting/Debug/Render Boxes", "GaussianDebugRenderBoxes");
             BlackShader = Find(byName, "Unlit/BlackSkybox", "BlackSkybox");
@@ -108,6 +112,7 @@ namespace VDGS
 
             report.AppendLine("resolved splats="     + (SplatShader != null)
                             + " composite="          + (CompositeShader != null)
+                            + " saturated="          + (SaturatedShader != null)
                             + " debugPoints="        + (DebugPointsShader != null)
                             + " debugBoxes="         + (DebugBoxesShader != null)
                             + " black="              + (BlackShader != null)

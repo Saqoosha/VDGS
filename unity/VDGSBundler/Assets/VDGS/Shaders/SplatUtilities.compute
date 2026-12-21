@@ -87,6 +87,8 @@ RWStructuredBuffer<uint> _SplatVisibleCount;
 RWStructuredBuffer<uint> _SplatActiveCount;
 uint _SortCount;
 RWStructuredBuffer<uint> _SplatDrawArgs;
+RWStructuredBuffer<uint> _SplatDrawStarts;
+#define DRAW_BATCHES 8      // kDrawBatches in SplatRenderer.cs
 uint _SplatCount;
 
 // radix sort etc. friendly, see http://stereopsis.com/radix.html
@@ -347,13 +349,24 @@ void CSResetVisibleCount (uint3 id : SV_DispatchThreadID)
 [numthreads(1,1,1)]
 void CSPrepareDrawArgs (uint3 id : SV_DispatchThreadID)
 {
-    // DrawProceduralIndirect with an index buffer: indexCountPerInstance, instanceCount,
-    // startIndex, baseVertexIndex, startInstance.
-    _SplatDrawArgs[0] = 6;
-    _SplatDrawArgs[1] = _SplatVisibleCount[0];
-    _SplatDrawArgs[2] = 0;
-    _SplatDrawArgs[3] = 0;
-    _SplatDrawArgs[4] = 0;
+    // The visible splats, nearest first, in batches that grow with distance: near splats
+    // are large and make pixels opaque early, so the first checks should come soon.
+    uint visible = _SplatVisibleCount[0];
+    uint start = 0;
+    for (uint i = 0; i < DRAW_BATCHES; ++i)
+    {
+        float t = (i + 1) / (float)DRAW_BATCHES;
+        uint end = i + 1 == DRAW_BATCHES ? visible : min((uint)(visible * t * t), visible);
+        // DrawProceduralIndirect with an index buffer: indexCountPerInstance, instanceCount,
+        // startIndex, baseVertexIndex, startInstance.
+        _SplatDrawArgs[i * 5 + 0] = 6;
+        _SplatDrawArgs[i * 5 + 1] = end - start;
+        _SplatDrawArgs[i * 5 + 2] = 0;
+        _SplatDrawArgs[i * 5 + 3] = 0;
+        _SplatDrawArgs[i * 5 + 4] = 0;
+        _SplatDrawStarts[i] = start;
+        start = end;
+    }
 }
 
 RWStructuredBuffer<SplatViewData> _SplatViewData;

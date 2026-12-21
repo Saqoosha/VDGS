@@ -29,6 +29,8 @@ compute 'SplatUtilities'                   supported=True
 - **culled な splat を view パスでも飛ばす**（`SplatCulled`）— FDF の内部視点で
   `8.71 ms` → `6.76 ms`、ピクセル完全一致。距離パスの判定を変えたら view パスも同じ関数を通る
 - **見える splat だけをソートする**（LOD 無し）— 12 視点の平均で 0.38 ms（6.7%）減
+- **不透明になった画素を閉じる・薄いクアッドを縮める** — 3060、720p の平均で 17% 減、差は見えない。
+  8 bit で塗る `FastColour`（既定 off）も入れると 28%。3060 で一番重いのは画素の重ね塗り
 - **Float32 を避ける**。実機で `26.83 ms / 37.3 fps` → `17.30 ms / 57.8 fps`
 
 **品質は `High` を使う。** `Medium` 以下は drjohnson が 2.6 倍暗くなる（原因は未解明。
@@ -918,12 +920,12 @@ PowerShell が待たない、payload に前回の資産が残る、など）、`
 
 **対処は「True Lens を切る」。** mod 側で支えられるかは未着手（[#27](https://github.com/Saqoosha/VDGS/issues/27)）。
 
-**RT の深度アタッチメントは付けない。** upstream の
+**splat の RT にカメラの深度を付けない。** upstream の
 `SetRenderTarget(rt, BuiltinRenderTextureType.CurrentActive)` は、ゲームの HDR +
 PostProcessing カメラ（D3D12）で**バインドごと無言で失敗する** — splat がカメラターゲット
 に直接描かれ、composite は空の RT を素通しし、暗い splat が Linear パイプラインの sRGB
-持ち上げを食う。色のみバインドし、前後関係は splat シェーダーで `_CameraDepthTexture` を
-サンプルして解く（`m_DepthClip`）。**エラーは 1 行も出ない。**
+持ち上げを食う。付いているのは自前の深度（不透明になった画素の印）だけで、前後関係は splat
+シェーダーで `_CameraDepthTexture` をサンプルして解く（`m_DepthClip`）。**エラーは 1 行も出ない。**
 
 **Windows では `-force-d3d12` 必須。** ソートの compute が SM6 の wave intrinsics を 41 箇所
 使う。`-force-vulkan` は**ゲーム自身**が描けない（VelociDrone が Vulkan 向けにビルドされて

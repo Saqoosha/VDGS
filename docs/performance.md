@@ -294,9 +294,11 @@ touches with a conservative rectangle. Tightening that costs nothing in image qu
 **The shared key is opacity-aware bounds** — cut the ellipse where α falls below a
 threshold rather than at a fixed σ.
 
-**Our shader emits a fixed-size quad (`quadPos *= 2`) regardless of opacity**, so the room
-is there. But pixel work measures 6% of the frame: unlike the CUDA reference, **our
-bottleneck is not rasterisation**, so this family is capped low.
+Our quads shrink to where a splat falls under 1/255. Visible splats are drawn front to back
+in 8 batches, and pixels that are already opaque are closed in between. On the RTX 3060 at
+720p that takes 17% off the frame with no visible change, because overdraw is the largest cost
+there. `FastColour` (off by default) blends in 8 bits and brings it to 28%, with slight
+rounding.
 
 ### Dropping the global sort
 
@@ -389,7 +391,7 @@ is 1.92M at 8.24 ms; drjohnson is 3.18M at 8.80 ms on High; in-game, 3M is rough
 |---|---|---|---|---|
 | 1 | frustum culling + indirect draw | lossless | 10.7%, view-dependent | **shipped** |
 | 2 | the High format tier | most faithful | 37% against Float32 | **default** |
-| 3 | opacity-aware quad shrinking | lossless | small; pixel work is 6% | no |
+| 3 | closing opaque pixels + quad shrinking | no visible change | 17% on the RTX 3060 at 720p | **shipped** |
 | 4 | sorting less often | more popping | 0.5–1.1 ms of sorting left on the RTX 3060 | no |
 | 5 | LOD (Streamed SOG) | far field only | 23.1 → 10.9 ms on the RTX 3060 (2.98M drawn of 17.3M resident) | **done** (sorting the resident rest and load time unsolved) |
 | 6 | pruning | lossy | linear in what is cut | out of scope |

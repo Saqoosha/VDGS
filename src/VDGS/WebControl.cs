@@ -48,6 +48,7 @@ namespace VDGS
         internal Action<string, string> SetCollisionView;      // splat, off|solid|wire
         internal Action<string, string, float?, bool?> SetOrientation;  // splat, up, turn, mirror
         internal Action<string, float?, long?> SetLod;                  // splat, lodDetail, lodBudget
+        internal Action<bool> SetFastColour;
 
         internal string Url { get; private set; }
         internal string UiRoot { get; set; }
@@ -206,6 +207,20 @@ namespace VDGS
                     }
                     var bName = splat; var bOn = on;
                     QueueOnMain(() => SetBlackout?.Invoke(bName, bOn));
+                    Respond(ctx, 200, "{\"ok\":true}");
+                    return;
+                }
+
+                case "/api/fastcolour":
+                {
+                    if (ctx.Request.HttpMethod != "POST")
+                    {
+                        Respond(ctx, 405, "{\"error\":\"POST only\"}");
+                        return;
+                    }
+                    var req = JsonConvert.DeserializeObject<Dictionary<string, object>>(ReadBody(ctx));
+                    bool on = req != null && req.TryGetValue("on", out var ov) && ov != null && Convert.ToBoolean(ov);
+                    QueueOnMain(() => SetFastColour?.Invoke(on));
                     Respond(ctx, 200, "{\"ok\":true}");
                     return;
                 }

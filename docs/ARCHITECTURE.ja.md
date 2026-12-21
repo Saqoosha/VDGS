@@ -176,7 +176,7 @@ Camera.onPreCull
        ├ SortPoints            GPU radix sort
        ├ PrepareDrawArgs       可視数を indirect args バッファへ
        ├ CalcViewData          各 splat のスクリーン空間データを compute で計算
-       ├ DrawProceduralIndirect  可視 splat の数だけ quad を instancing 描画
+       ├ DrawProceduralIndirect  可視 splat を手前から 8 回に分けて instancing 描画、間に不透明な画素を閉じる
        └ Composite             RT をカメラターゲットに合成
   └ CameraEvent.BeforeForwardAlpha に挿す
 ```
@@ -313,6 +313,7 @@ HttpListener (:8777)
   ├ POST /api/unbind  紐付けを解除
   ├ POST /api/backdrop     キャプチャ周りの黒い箱
   ├ POST /api/blackout     ゲームの地面と空を消す
+  ├ POST /api/fastcolour   8 bit で塗る（全キャプチャ共通）
   ├ POST /api/dump         ロード済み全シーンのヒエラルキー（キー無しの F10）
   ├ POST /api/collision    MeshCollider の on/off
   ├ POST /api/collisionview  hide / solid / wire

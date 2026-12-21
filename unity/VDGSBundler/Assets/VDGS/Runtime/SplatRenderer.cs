@@ -94,6 +94,7 @@ namespace VDGS
         private Material SortAndRenderSplats(Camera cam, CommandBuffer cmb)
         {
             Material matComposite = null;
+            bool drawn = false;
             foreach (var kvp in m_ActiveSplats)
             {
                 var gs = kvp.Key;
@@ -130,9 +131,23 @@ namespace VDGS
                 gs.CalcViewData(cmb, cam);
 
                 // Indirect, so the instance count comes from the GPU-side cull rather
-                // than from the CPU guessing how much of the scene is on screen.
-                cmb.DrawProceduralIndirect(gs.m_GpuIndexBuffer, matrix, displayMat, 0,
-                    MeshTopology.Triangles, gs.m_GpuDrawArgs, 0, mpb);
+                // than from the CPU guessing how much of the scene is on screen. In
+                // batches, so pixels that are already opaque can be closed in between.
+                mpb.SetBuffer(Props.SplatDrawStarts, gs.m_GpuDrawStarts);
+                for (int i = 0; i < SplatRenderer.kDrawBatches; i++)
+                {
+                    if (drawn)
+                    {
+                        cmb.SetRenderTarget(new RenderTargetIdentifier(Props.SplatSaturatedDepth));
+                        cmb.DrawProcedural(Matrix4x4.identity, gs.m_MatSaturated, 0, MeshTopology.Triangles, 3, 1);
+                        cmb.SetRenderTarget(new RenderTargetIdentifier(Props.GaussianSplatRT),
+                            new RenderTargetIdentifier(Props.SplatSaturatedDepth));
+                    }
+                    drawn = true;
+                    mpb.SetInt(Props.SplatDrawBatch, i);
+                    cmb.DrawProceduralIndirect(gs.m_GpuIndexBuffer, matrix, displayMat, 0,
+                        MeshTopology.Triangles, gs.m_GpuDrawArgs, i * 5 * 4, mpb);
+                }
             }
             return matComposite;
         }
@@ -155,12 +170,17 @@ namespace VDGS
             // The camera-relative size left SetRenderTarget on the previous target and the
             // composite pass read an empty RT; RenderCompare probes proved it.
             m_CommandBuffer.GetTemporaryRT(Props.GaussianSplatRT, cam.pixelWidth, cam.pixelHeight,
-                0, FilterMode.Point, GraphicsFormat.R16G16B16A16_SFloat);
-            // Colour-only bind - binding the camera depth here silently kills the whole bind
+                0, FilterMode.Point, SplatRenderer.FastColour
+                    ? GraphicsFormat.R8G8B8A8_UNorm : GraphicsFormat.R16G16B16A16_SFloat);
+            // The splat pass's own depth, holding only the saturated marks.
+            m_CommandBuffer.GetTemporaryRT(Props.SplatSaturatedDepth, cam.pixelWidth, cam.pixelHeight,
+                16, FilterMode.Point, RenderTextureFormat.Depth);
+            // Never the camera's depth here - binding it silently kills the whole bind
             // on the game's cameras; see src/VDGS/SplatRenderer.cs. Occlusion is done in the
             // splat fragment shader against _CameraDepthTexture.
-            m_CommandBuffer.SetRenderTarget(Props.GaussianSplatRT);
-            m_CommandBuffer.ClearRenderTarget(RTClearFlags.Color, new Color(0, 0, 0, 0), 0, 0);
+            m_CommandBuffer.SetRenderTarget(new RenderTargetIdentifier(Props.GaussianSplatRT),
+                new RenderTargetIdentifier(Props.SplatSaturatedDepth));
+            m_CommandBuffer.ClearRenderTarget(true, true, new Color(0, 0, 0, 0), 1f);
             cam.depthTextureMode |= DepthTextureMode.Depth;
 
             // Only used to detect whether we render into the backbuffer; BiRP-only trick.
@@ -174,6 +194,7 @@ namespace VDGS
                 m_CommandBuffer.DrawProcedural(Matrix4x4.identity, matComposite, 0, MeshTopology.Triangles, 3, 1);
             }
             m_CommandBuffer.ReleaseTemporaryRT(Props.GaussianSplatRT);
+            m_CommandBuffer.ReleaseTemporaryRT(Props.SplatSaturatedDepth);
         }
     }
 
@@ -217,6 +238,9 @@ namespace VDGS
         internal static readonly int SplatSortDistances = Shader.PropertyToID("_SplatSortDistances");
         internal static readonly int SplatRun = Shader.PropertyToID("_SplatRun");
         internal static readonly int RunInfo = Shader.PropertyToID("_RunInfo");
+        internal static readonly int SplatDrawStarts = Shader.PropertyToID("_SplatDrawStarts");
+        internal static readonly int SplatDrawBatch = Shader.PropertyToID("_SplatDrawBatch");
+        internal static readonly int SplatSaturatedDepth = Shader.PropertyToID("_VdgsSplatSaturatedDepth");
         internal static readonly int VisibleDistances = Shader.PropertyToID("_VisibleDistances");
         internal static readonly int VisibleBlocks = Shader.PropertyToID("_VisibleBlocks");
         internal static readonly int VisibleSortCount = Shader.PropertyToID("_VisibleSortCount");
@@ -279,6 +303,16 @@ namespace VDGS
         public int m_SortNthFrame = 1;
 
         /// <summary>
+        /// Blend in 8 bits per channel instead of half float, for every capture. About 25%
+        /// off the frame on an RTX 3060 at 720p with the quad shrinking, at the cost of
+        /// rounding: 2-3/255 darker on average, with faint steps in dark areas.
+        /// </summary>
+        public static bool FastColour;
+
+        // DRAW_BATCHES in SplatUtilities.compute.
+        internal const int kDrawBatches = 8;
+
+        /// <summary>
         /// Skip splats outside the view. Costs nothing in quality - they are not on
         /// screen - and per-splat work is 87% of the frame, so this is the only large
         /// lossless win available. How much it saves depends entirely on which way the
@@ -338,6 +372,7 @@ namespace VDGS
         private GraphicsBuffer m_GpuVisibleBlocks;   // null for a capture with levels
         private GraphicsBuffer m_GpuChunkRadius;
         internal GraphicsBuffer m_GpuDrawArgs;   // read by the render system's indirect draw
+        internal GraphicsBuffer m_GpuDrawStarts;
         internal bool m_GpuChunksValid;
         internal GraphicsBuffer m_GpuView;
         internal GraphicsBuffer m_GpuIndexBuffer;
@@ -373,6 +408,7 @@ namespace VDGS
 
         internal Material m_MatSplats;
         internal Material m_MatComposite;
+        internal Material m_MatSaturated;
 
         internal int m_FrameCounter;
         private bool m_Registered;
@@ -425,8 +461,10 @@ namespace VDGS
 
             DestroyImmediate(m_MatSplats);
             DestroyImmediate(m_MatComposite);
+            DestroyImmediate(m_MatSaturated);
             m_MatSplats = null;
             m_MatComposite = null;
+            m_MatSaturated = null;
         }
 
         internal void EnsureMaterials()
@@ -435,6 +473,7 @@ namespace VDGS
                 return;
             m_MatSplats = new Material(m_ShaderSplats) { name = "VDGS Splats" };
             m_MatComposite = new Material(m_ShaderComposite) { name = "VDGS Composite" };
+            m_MatSaturated = new Material(Shader.Find("Hidden/Gaussian Splatting/Saturated")) { name = "VDGS Saturated" };
         }
 
         internal void EnsureSorterAndRegister()
@@ -668,13 +707,20 @@ namespace VDGS
             DisposeBuffer(ref m_GpuChunkRadius);
             m_GpuVisibleCount = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, 4)
             { name = "VDGS VisibleCount" };
-            m_GpuDrawArgs = new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments, 5, 4)
+            DisposeBuffer(ref m_GpuDrawStarts);
+            m_GpuDrawArgs = new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments, kDrawBatches * 5, 4)
             { name = "VDGS DrawArgs" };
+            m_GpuDrawStarts = new GraphicsBuffer(GraphicsBuffer.Target.Structured, kDrawBatches, 4)
+            { name = "VDGS DrawStarts" };
             // Until the first sort runs the args buffer is empty, and an indirect draw
             // reading zeros would simply draw nothing on frame one. Seed it with the full
             // count so a scene is visible immediately and stays visible if sorting is
             // skipped by m_SortNthFrame.
-            m_GpuDrawArgs.SetData(new uint[] { 6, (uint)count, 0, 0, 0 });
+            var seed = new uint[kDrawBatches * 5];
+            seed[0] = 6;
+            seed[1] = (uint)count;
+            m_GpuDrawArgs.SetData(seed);
+            m_GpuDrawStarts.SetData(new uint[kDrawBatches]);
             m_GpuVisibleCount.SetData(new uint[] { (uint)count });
 
             BuildChunkRadii(count);
@@ -923,6 +969,7 @@ namespace VDGS
 
             cmd.SetComputeBufferParam(cs, kArgs, Props.SplatVisibleCount, m_GpuVisibleCount);
             cmd.SetComputeBufferParam(cs, kArgs, Props.SplatDrawArgs, m_GpuDrawArgs);
+            cmd.SetComputeBufferParam(cs, kArgs, Props.SplatDrawStarts, m_GpuDrawStarts);
             cmd.DispatchCompute(cs, kArgs, 1, 1, 1);
 
             if (m_LodSelector != null)
@@ -948,6 +995,7 @@ namespace VDGS
             DisposeBuffer(ref m_GpuChunks);
             DisposeBuffer(ref m_GpuVisibleCount);
             DisposeBuffer(ref m_GpuDrawArgs);
+            DisposeBuffer(ref m_GpuDrawStarts);
             DisposeBuffer(ref m_GpuChunkRadius);
             DisposeBuffer(ref m_GpuView);
             DisposeBuffer(ref m_GpuIndexBuffer);

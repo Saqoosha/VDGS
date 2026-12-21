@@ -176,7 +176,7 @@ Camera.onPreCull
        ├ SortPoints            GPU radix sort
        ├ PrepareDrawArgs       visible count into the indirect args buffer
        ├ CalcViewData          screen-space data per splat, in compute
-       ├ DrawProceduralIndirect  one quad per visible splat, instanced
+       ├ DrawProceduralIndirect  visible splats, front to back in 8 batches; opaque pixels closed in between
        └ Composite             blend the RT onto the camera target
   └ inserted at CameraEvent.BeforeForwardAlpha
 ```
@@ -313,6 +313,7 @@ HttpListener (:8777)
   ├ POST /api/unbind  remove a binding
   ├ POST /api/backdrop     black box around the capture
   ├ POST /api/blackout     hide the game's ground plane and sky
+  ├ POST /api/fastcolour   blend in 8 bits, for every capture
   ├ POST /api/dump         hierarchy dump of every loaded scene (F10 without the key)
   ├ POST /api/collision    MeshCollider on/off
   ├ POST /api/collisionview  hide / solid / wire
