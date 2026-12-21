@@ -44,7 +44,7 @@ namespace VDGS
         /// memory for nothing and not reading it at all.
         /// </summary>
         internal static bool CanDraw =>
-            Loaded && SplatShader.isSupported && CompositeShader.isSupported;
+            Loaded && SplatShader.isSupported && CompositeShader.isSupported && SaturatedShader.isSupported;
 
         /// <summary>Loads the bundle from &lt;game&gt;/vdgs/. Safe to call twice.</summary>
         internal static bool Load(string vdgsDir, StringBuilder report)

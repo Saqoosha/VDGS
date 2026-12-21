@@ -445,7 +445,7 @@ Directly under `<VelociDrone>\app\`:
 | Symptom | Cause and fix |
 |---|---|
 | nothing appears | `-force-d3d12` missing. Check `graphicsDeviceType` in `vdgs-probe.log` |
-| `shaders NOT READY` | the bundle is empty. Under 1 MB means rebake (§2-2) |
+| `shaders NOT READY` | the bundle is empty, or older than the DLL. Under 1 MB means rebake (§2-2) |
 | `shader.isSupported=false` | same. A D3D12 bundle baked on macOS is always like this |
 | plugin never loads | check you did not launch over SSH (§3). No `BepInEx\config\` means the Chainloader never ran |
 | scattered debris | a stale `chunk.bin` from a previous conversion — the deploy now deletes those, so re-deploy. Otherwise outliers in the source; bound them with `align_ply.py --bounds` |

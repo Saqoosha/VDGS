@@ -59,9 +59,7 @@ int _SelectionMode;
 RWStructuredBuffer<uint> _SplatSortDistances;
 RWStructuredBuffer<uint> _SplatSortKeys;
 
-// Frustum culling. Every splat costs a compute thread and an instanced quad whether or
-// not it is on screen, and that per-splat cost is 87% of the frame - so the cheapest
-// thing to do with an invisible splat is not to look at it.
+// Frustum culling: the cheapest thing to do with an invisible splat is not to look at it.
 //
 // The cull happens in the distance pass, which decides the draw order. CSCalcViewData runs
 // in splat order rather than draw order, so it repeats the test through SplatCulled.
@@ -585,8 +583,7 @@ void CSCalcViewData (uint3 id : SV_DispatchThreadID)
 
 /// With levels, only the visible selected splats, read through the key buffer.
 ///
-/// A separate kernel rather than a branch inside one: this pass is 87% of the frame, and
-/// merely binding the sort's key buffer to it cost a 2.24M .ply about 1 ms a frame on the
+/// A separate kernel rather than a branch inside one: merely binding the sort's key buffer to it cost a 2.24M .ply about 1 ms a frame on the
 /// RTX 3060 even with the branch never taken.
 [numthreads(GROUP_SIZE,1,1)]
 void CSCalcViewDataLod (uint3 id : SV_DispatchThreadID)

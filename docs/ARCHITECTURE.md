@@ -169,12 +169,12 @@ What is left depends on UnityEngine alone. `GpuSorting.cs` already did.
 
 ```
 Camera.onPreCull
-  └ GatherSplatsForCamera      collect visible captures, back to front
+  └ GatherSplatsForCamera      collect visible captures, front to back
   └ build the CommandBuffer
        ├ GetTemporaryRT        a dedicated RT (R16G16B16A16_SFloat)
        ├ CalcDistances         camera distance per splat, plus frustum culling
        ├ SortPoints            GPU radix sort
-       ├ PrepareDrawArgs       visible count into the indirect args buffer
+       ├ PrepareDrawArgs       visible count split into 8 indirect draws
        ├ CalcViewData          screen-space data per splat, in compute
        ├ DrawProceduralIndirect  visible splats, front to back in 8 batches; opaque pixels closed in between
        └ Composite             blend the RT onto the camera target

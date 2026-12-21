@@ -430,7 +430,7 @@ mod のハンドラに渡す前に `411 Length Required` で弾く。`curl -X PO
 | 症状 | 原因と対処 |
 |---|---|
 | 何も表示されない | `-force-d3d12` を付け忘れ。`vdgs-probe.log` の `graphicsDeviceType` を確認 |
-| `shaders NOT READY` | バンドルが空。サイズが 1MB 未満なら焼き直し（§2-2） |
+| `shaders NOT READY` | バンドルが空か、DLL より古い。サイズが 1MB 未満なら焼き直し（§2-2） |
 | `shader.isSupported=false` | 同上。macOS で焼いた D3D12 バンドルは必ずこうなる |
 | プラグインが読まれない | SSH から起動していないか確認（§3）。`BepInEx\config\` が生成されていなければ Chainloader に到達していない |
 | 破片が飛び散る | 前回の変換の `chunk.bin` が残っている。deploy が消すようになったので入れ直す。それでも出るなら元データの外れ値で、`align_ply.py --bounds` で箱を明示する |

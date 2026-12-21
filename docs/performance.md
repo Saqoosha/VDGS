@@ -294,11 +294,14 @@ touches with a conservative rectangle. Tightening that costs nothing in image qu
 **The shared key is opacity-aware bounds** — cut the ellipse where α falls below a
 threshold rather than at a fixed σ.
 
+### Closing opaque pixels, and shrinking faint quads (shipped)
+
 Our quads shrink to where a splat falls under 1/255. Visible splats are drawn front to back
 in 8 batches, and pixels that are already opaque are closed in between. On the RTX 3060 at
-720p that takes 17% off the frame with no visible change, because overdraw is the largest cost
+720p that takes 17% off the frame without levels of detail, with no visible change, because overdraw is the largest cost
 there. `FastColour` (off by default) blends in 8 bits and brings it to 28%, with slight
-rounding.
+rounding. On an M1 Max it is 4–34% faster at 1440p, between 10% faster and 19% slower at 720p,
+and `FastColour` mostly costs time.
 
 ### Dropping the global sort
 
@@ -391,7 +394,7 @@ is 1.92M at 8.24 ms; drjohnson is 3.18M at 8.80 ms on High; in-game, 3M is rough
 |---|---|---|---|---|
 | 1 | frustum culling + indirect draw | lossless | 10.7%, view-dependent | **shipped** |
 | 2 | the High format tier | most faithful | 37% against Float32 | **default** |
-| 3 | closing opaque pixels + quad shrinking | no visible change | 17% on the RTX 3060 at 720p | **shipped** |
+| 3 | closing opaque pixels + quad shrinking | no visible change | 17% on the RTX 3060 at 720p, without LOD | **shipped** |
 | 4 | sorting less often | more popping | 0.5–1.1 ms of sorting left on the RTX 3060 | no |
 | 5 | LOD (Streamed SOG) | far field only | 23.1 → 10.9 ms on the RTX 3060 (2.98M drawn of 17.3M resident) | **done** (sorting the resident rest and load time unsolved) |
 | 6 | pruning | lossy | linear in what is cut | out of scope |

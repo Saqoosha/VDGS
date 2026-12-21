@@ -169,12 +169,12 @@ HLSL 側と一致していなければならず、**間違えても例外は出�
 
 ```
 Camera.onPreCull
-  └ GatherSplatsForCamera      表示中の splat を集めて奥から手前に並べる
+  └ GatherSplatsForCamera      表示中の splat を集めて手前から奥に並べる
   └ CommandBuffer を構築
        ├ GetTemporaryRT        splat 専用の RT を確保（R16G16B16A16_SFloat）
        ├ CalcDistances         カメラ距離を計算し、同時に視錐台カリング
        ├ SortPoints            GPU radix sort
-       ├ PrepareDrawArgs       可視数を indirect args バッファへ
+       ├ PrepareDrawArgs       可視数を 8 回分の indirect args へ
        ├ CalcViewData          各 splat のスクリーン空間データを compute で計算
        ├ DrawProceduralIndirect  可視 splat を手前から 8 回に分けて instancing 描画、間に不透明な画素を閉じる
        └ Composite             RT をカメラターゲットに合成

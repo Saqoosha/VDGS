@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Marks the pixels whose splats have already added up to opaque. It writes the near plane
 // into the splat pass's own depth buffer, so the hardware rejects every later splat there.
-// Splats are drawn front to back, so whatever is skipped would have contributed under
-// 1/255.
+// Splats are drawn front to back, so what is skipped would have added about 1/255 at most.
 Shader "Hidden/Gaussian Splatting/Saturated"
 {
     SubShader

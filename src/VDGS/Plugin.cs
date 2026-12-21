@@ -73,7 +73,7 @@ namespace VDGS
             Probe.Write("Awake");
 
             m_FastColour = Config.Bind("Render", "FastColour", false,
-                "Blend splats in 8 bits instead of half float: faster, slightly darker, faint steps in dark areas.");
+                "Blend splats in 8 bits instead of half float: faster on NVIDIA, slightly darker and grainier.");
             SplatRenderer.FastColour = m_FastColour.Value;
 
             LoadShaders();
@@ -109,7 +109,7 @@ namespace VDGS
                     SetCollisionView = ApplyCollisionView,
                     SetOrientation = ApplyOrientation,
                     SetLod = ApplyLod,
-                    SetFastColour = on => { m_FastColour.Value = on; SplatRenderer.FastColour = on; },
+                    SetFastColour = on => { SplatRenderer.FastColour = on; m_FastColour.Value = on; },
                 };
                 if (!m_Web.Start(WebControl.kDefaultPort, report))
                 {
@@ -549,6 +549,7 @@ namespace VDGS
                         lod = lod == null ? one : lod + "," + one;
                     }
                 }
+                if (spawned > 0 && SplatRenderer.FastColour) shown += " (fast colour)";
                 m_Perf.Tick(splats, spawned, shown, lod);
             }
         }
@@ -699,9 +700,11 @@ namespace VDGS
                 if (!m_SaidCannotDraw)
                 {
                     m_SaidCannotDraw = true;
-                    Log.LogInfo("splat shaders are unsupported here - captures stay unloaded. " +
-                                "Start the game with -force-d3d12 to see them.");
-                    log.AppendLine("  shaders unsupported - not loading any capture");
+                    var why = ShaderBundle.Loaded
+                        ? "splat shaders are unsupported here - start the game with -force-d3d12"
+                        : "vdgs-shaders is missing or older than VDGS.dll - reinstall the mod";
+                    Log.LogInfo(why + ". Captures stay unloaded.");
+                    log.AppendLine("  " + why + " - not loading any capture");
                 }
                 return;
             }

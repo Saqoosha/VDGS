@@ -100,8 +100,7 @@ v2f vert (uint vtxID : SV_VertexID, uint instID : SV_InstanceID)
 		#else
 		o.vertex.z = clamp(o.vertex.z, -o.vertex.w * 0.999, o.vertex.w);
 		#endif
-		// View-space depth of the splat centre - the same constant the quad's hardware
-		// depth test used when a depth attachment was still bound.
+		// View-space depth of the splat centre, for the scene-depth test below.
 		o.viewZ = centerClipPos.w;
 
 		// is this splat selected?

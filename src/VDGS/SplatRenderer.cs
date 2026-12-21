@@ -310,9 +310,8 @@ namespace VDGS
         public int m_SortNthFrame = 1;
 
         /// <summary>
-        /// Blend in 8 bits per channel instead of half float, for every capture. About 25%
-        /// off the frame on an RTX 3060 at 720p with the quad shrinking, at the cost of
-        /// rounding: 2-3/255 darker on average, with faint steps in dark areas.
+        /// Blend in 8 bits per channel instead of half float, for every capture: faster on
+        /// the RTX 3060, slightly darker and grainier. Numbers in docs/performance.ja.md.
         /// </summary>
         public static bool FastColour;
 
@@ -321,8 +320,7 @@ namespace VDGS
 
         /// <summary>
         /// Skip splats outside the view. Costs nothing in quality - they are not on
-        /// screen - and per-splat work is 87% of the frame, so this is the only large
-        /// lossless win available. How much it saves depends entirely on which way the
+        /// screen. How much it saves depends entirely on which way the
         /// camera looks: measured on drjohnson, between 31% and 97% of the capture falls
         /// inside a 120 degree frustum.
         /// </summary>
