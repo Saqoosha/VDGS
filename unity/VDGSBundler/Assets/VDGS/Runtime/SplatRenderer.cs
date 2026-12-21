@@ -21,14 +21,14 @@ namespace VDGS
 
         private readonly Dictionary<SplatRenderer, MaterialPropertyBlock> m_Splats =
             new Dictionary<SplatRenderer, MaterialPropertyBlock>();
-        private readonly HashSet<Camera> m_CameraCommandBuffersDone = new HashSet<Camera>();
+        private readonly SplatCameraPasses m_Cameras = new SplatCameraPasses();
         private readonly List<KeyValuePair<SplatRenderer, MaterialPropertyBlock>> m_ActiveSplats =
             new List<KeyValuePair<SplatRenderer, MaterialPropertyBlock>>();
 
-        private CommandBuffer m_CommandBuffer;
-
         /// <summary>Set to restrict rendering to one camera; null renders to every camera.</summary>
         internal static Func<Camera, bool> CameraFilter;
+
+        internal bool IsLensTile(Camera camera) => m_Cameras.IsTile(camera);
 
         internal void RegisterSplat(SplatRenderer r)
         {
@@ -45,19 +45,8 @@ namespace VDGS
             if (m_Splats.Count != 0)
                 return;
 
-            if (m_CommandBuffer != null)
-            {
-                foreach (var cam in m_CameraCommandBuffersDone)
-                    if (cam != null)
-                        cam.RemoveCommandBuffer(CameraEvent.BeforeForwardAlpha, m_CommandBuffer);
-            }
-            m_CameraCommandBuffersDone.Clear();
+            m_Cameras.Clear();
             m_ActiveSplats.Clear();
-            if (m_CommandBuffer != null)
-            {
-                m_CommandBuffer.Dispose();
-                m_CommandBuffer = null;
-            }
             Camera.onPreCull -= OnPreCullCamera;
         }
 
@@ -91,7 +80,7 @@ namespace VDGS
             return true;
         }
 
-        private Material SortAndRenderSplats(Camera cam, CommandBuffer cmb)
+        private Material SortAndRenderSplats(Camera cam, CommandBuffer cmb, bool face)
         {
             Material matComposite = null;
             bool drawn = false;
@@ -103,9 +92,11 @@ namespace VDGS
                 var mpb = kvp.Value;
 
                 var matrix = gs.transform.localToWorldMatrix;
-                if (gs.m_FrameCounter % Mathf.Max(1, gs.m_SortNthFrame) == 0)
+                // The order buffer is shared. Never reuse the previous face's
+                // depth order; also sort the first normal frame after a switch.
+                if (face || gs.m_FrameCounter % Mathf.Max(1, gs.m_SortNthFrame) == 0)
                     gs.SortPoints(cmb, cam, matrix);
-                ++gs.m_FrameCounter;
+                gs.m_FrameCounter = face ? 0 : gs.m_FrameCounter + 1;
 
                 mpb.Clear();
                 var displayMat = gs.m_MatSplats;
@@ -155,46 +146,52 @@ namespace VDGS
         private void OnPreCullCamera(Camera cam)
         {
             if (!GatherSplatsForCamera(cam))
-                return;
-
-            if (m_CommandBuffer == null)
-                m_CommandBuffer = new CommandBuffer { name = "VDGS RenderGaussianSplats" };
-            if (cam != null && !m_CameraCommandBuffersDone.Contains(cam))
             {
-                cam.AddCommandBuffer(CameraEvent.BeforeForwardAlpha, m_CommandBuffer);
-                m_CameraCommandBuffersDone.Add(cam);
+                m_Cameras.Detach(cam);
+                return;
             }
-            m_CommandBuffer.Clear();
+            var pass = m_Cameras.Begin(cam, out bool face);
+            if (pass == null)
+                return;
+            var cmd = pass.Draw;
+            var format = SplatRenderer.FastColour
+                ? GraphicsFormat.R8G8B8A8_UNorm : GraphicsFormat.R16G16B16A16_SFloat;
 
             // Explicit size, not (-1, -1) - see src/VDGS/SplatRenderer.cs for the story.
             // The camera-relative size left SetRenderTarget on the previous target and the
             // composite pass read an empty RT; RenderCompare probes proved it.
-            m_CommandBuffer.GetTemporaryRT(Props.GaussianSplatRT, cam.pixelWidth, cam.pixelHeight,
-                0, FilterMode.Point, SplatRenderer.FastColour
-                    ? GraphicsFormat.R8G8B8A8_UNorm : GraphicsFormat.R16G16B16A16_SFloat);
+            cmd.GetTemporaryRT(Props.GaussianSplatRT, cam.pixelWidth, cam.pixelHeight, 0, FilterMode.Point, format);
             // The splat pass's own depth, holding only the saturated marks.
-            m_CommandBuffer.GetTemporaryRT(Props.SplatSaturatedDepth, cam.pixelWidth, cam.pixelHeight,
+            cmd.GetTemporaryRT(Props.SplatSaturatedDepth, cam.pixelWidth, cam.pixelHeight,
                 16, FilterMode.Point, RenderTextureFormat.Depth);
             // Never the camera's depth here - binding it silently kills the whole bind
             // on the game's cameras; see src/VDGS/SplatRenderer.cs. Occlusion is done in the
             // splat fragment shader against _CameraDepthTexture.
-            m_CommandBuffer.SetRenderTarget(new RenderTargetIdentifier(Props.GaussianSplatRT),
+            cmd.SetRenderTarget(new RenderTargetIdentifier(Props.GaussianSplatRT),
                 new RenderTargetIdentifier(Props.SplatSaturatedDepth));
-            m_CommandBuffer.ClearRenderTarget(true, true, new Color(0, 0, 0, 0), 1f);
+            cmd.ClearRenderTarget(true, true, new Color(0, 0, 0, 0), 1f);
             cam.depthTextureMode |= DepthTextureMode.Depth;
 
-            // Only used to detect whether we render into the backbuffer; BiRP-only trick.
-            m_CommandBuffer.SetGlobalTexture(Props.CameraTargetTexture, BuiltinRenderTextureType.CameraTarget);
+            // A face renders to a texture even though SetTargetBuffers leaves
+            // targetTexture null. Avoid the backbuffer flip in the splat shader.
+            if (pass.Composite != null)
+                cmd.SetGlobalTexture(Props.CameraTargetTexture, Texture2D.whiteTexture);
+            else
+                cmd.SetGlobalTexture(Props.CameraTargetTexture, BuiltinRenderTextureType.CameraTarget);
 
-            var matComposite = SortAndRenderSplats(cam, m_CommandBuffer);
-
+            var matComposite = SortAndRenderSplats(cam, cmd, face);
             if (matComposite != null)
             {
-                m_CommandBuffer.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
-                m_CommandBuffer.DrawProcedural(Matrix4x4.identity, matComposite, 0, MeshTopology.Triangles, 3, 1);
+                if (pass.Composite != null)
+                    m_Cameras.CompositeTile(cam, pass, matComposite, format);
+                else
+                {
+                    cmd.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
+                    cmd.DrawProcedural(Matrix4x4.identity, matComposite, 0, MeshTopology.Triangles, 3, 1);
+                }
             }
-            m_CommandBuffer.ReleaseTemporaryRT(Props.GaussianSplatRT);
-            m_CommandBuffer.ReleaseTemporaryRT(Props.SplatSaturatedDepth);
+            cmd.ReleaseTemporaryRT(Props.GaussianSplatRT);
+            cmd.ReleaseTemporaryRT(Props.SplatSaturatedDepth);
         }
     }
 
@@ -794,6 +791,14 @@ namespace VDGS
             var matO2W = tr.localToWorldMatrix;
             var matW2O = tr.worldToLocalMatrix;
             var screenPar = new Vector4(cam.pixelWidth, cam.pixelHeight, 0, 0);
+            // xy remains the physical viewport. z is the uncropped square
+            // face size used for the covariance clamp and projected size cap.
+            if (SplatRenderSystem.instance.IsLensTile(cam))
+            {
+                var p = cam.projectionMatrix;
+                if (IsHalfFace(p.m00, p.m02) || IsHalfFace(p.m11, p.m12))
+                    screenPar.z = Mathf.Max(cam.pixelWidth, cam.pixelHeight);
+            }
             Vector4 camPos = cam.transform.position;
 
             var cs = m_CSSplatUtilities;
@@ -832,6 +837,9 @@ namespace VDGS
                 cmb.SetKeyword(cs, LodKeyword(cs), false);
         }
 
+        private static bool IsHalfFace(float scale, float shift) =>
+            Mathf.Abs(Mathf.Abs(scale) - 2f) < 0.0001f && Mathf.Abs(Mathf.Abs(shift) - 1f) < 0.0001f;
+
         /// <summary>The frustum test's inputs, shared by the distance pass and the view pass.</summary>
         private void SetCullParams(CommandBuffer cmd, ComputeShader cs, int kernel, Camera cam, Matrix4x4 matrix)
         {
@@ -840,6 +848,22 @@ namespace VDGS
             // hand-rolled projection here would be wrong on exactly one graphics API and
             // right on the others.
             var proj = GL.GetGPUProjectionMatrix(cam.projectionMatrix, true);
+            // Test centres against the original 90-degree face. The inner
+            // edge of a half face is a crop, not a frustum boundary. A nearby
+            // splat just beyond it can still cover pixels along the seam.
+            if (SplatRenderSystem.instance.IsLensTile(cam))
+            {
+                if (IsHalfFace(proj.m00, proj.m02))
+                {
+                    proj.m00 *= 0.5f;
+                    proj.m02 = 0;
+                }
+                if (IsHalfFace(proj.m11, proj.m12))
+                {
+                    proj.m11 *= 0.5f;
+                    proj.m12 = 0;
+                }
+            }
             cmd.SetComputeMatrixParam(cs, Props.MatrixObjectToClip,
                 proj * cam.worldToCameraMatrix * matrix);
             // A clip-space frustum plane is not unit length. For the side planes the
