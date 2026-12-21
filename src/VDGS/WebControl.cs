@@ -113,10 +113,18 @@ namespace VDGS
             // Require a JSON content type on writes. A cross-origin page cannot set one
             // without a preflight, and there is no CORS policy to satisfy, so this is
             // what stops any site the user happens to visit from driving this API.
+            // Only status may be read with GET: an <img> tag can send one from anywhere.
+            if (ctx.Request.HttpMethod != "POST" && path != "/api/status"
+                && path.StartsWith("/api/", StringComparison.Ordinal))
+            {
+                Respond(ctx, 405, "{\"error\":\"POST only\"}");
+                return;
+            }
             if (ctx.Request.HttpMethod == "POST")
             {
-                var ct = ctx.Request.ContentType ?? "";
-                if (ct.IndexOf("application/json", StringComparison.OrdinalIgnoreCase) < 0)
+                // The media type itself: "text/plain; x=application/json" needs no preflight.
+                var ct = (ctx.Request.ContentType ?? "").Split(';')[0].Trim();
+                if (!ct.Equals("application/json", StringComparison.OrdinalIgnoreCase))
                 {
                     Respond(ctx, 415, "{\"error\":\"Content-Type must be application/json\"}");
                     return;

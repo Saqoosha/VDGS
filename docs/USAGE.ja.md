@@ -398,7 +398,7 @@ F5・F6・F7・F8 は**使っていない**。F7 はトラックエディタの�
 | `POST /api/unbind` | `{}` で現在のトラック、`{"track":"name"}` で任意のトラック |
 | `POST /api/backdrop` | `{"splat":"name","on":true}` — 黒い箱（キャプチャが直立しているときだけ付く） |
 | `POST /api/blackout` | `{"splat":"name","on":true}` — ゲームの地面と空を消す。コライダーは残る |
-| `POST /api/fastcolour` | `{"on":true}` — 全キャプチャを 8 bit で塗る。速いが少しざらつく。`BepInEx/config` に保存 |
+| `POST /api/fastcolour` | `{"on":true}` — 全キャプチャを 8 bit で塗る。NVIDIA で速く、少しざらつく。Mac ではほとんど遅くなる。`BepInEx/config` に保存 |
 | `POST /api/dump` | `{}` — ロード済み全シーンのヒエラルキーを `<game>/vdgs-hierarchy.txt` に書く（F10 と同じ。macOS では F10 をゲーム自身が使う） |
 | `POST /api/collision` | `{"splat":"name","on":true}` — MeshCollider |
 | `POST /api/collisionview` | `{"splat":"name","mode":"wire"}` — hide / solid / wire |

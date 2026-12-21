@@ -413,7 +413,7 @@ The same one the Tweak screen uses.
 | `POST /api/unbind` | `{}` for the current track, `{"track":"name"}` for any |
 | `POST /api/backdrop` | `{"splat":"name","on":true}` — black box around the capture (attaches only while it is upright) |
 | `POST /api/blackout` | `{"splat":"name","on":true}` — hide the game's ground plane and sky; its colliders stay |
-| `POST /api/fastcolour` | `{"on":true}` — blend every capture in 8 bits: faster, slightly grainy. Saved in `BepInEx/config` |
+| `POST /api/fastcolour` | `{"on":true}` — blend every capture in 8 bits: faster on NVIDIA, slightly grainy, mostly slower on a Mac. Saved in `BepInEx/config` |
 | `POST /api/dump` | `{}` — write every loaded scene's hierarchy to `<game>/vdgs-hierarchy.txt` (what F10 does; VelociDrone uses F10 itself on macOS) |
 | `POST /api/collision` | `{"splat":"name","on":true}` — MeshCollider |
 | `POST /api/collisionview` | `{"splat":"name","mode":"wire"}` — hide / solid / wire |

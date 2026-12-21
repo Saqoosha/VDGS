@@ -254,6 +254,10 @@ namespace VDGS
             }
         }
 
+        private static string CannotDrawReason => ShaderBundle.Loaded
+            ? "splat shaders are unsupported here - start the game with -force-d3d12"
+            : "vdgs-shaders is missing or older than VDGS.dll - reinstall the mod";
+
         /// <summary>Shows exactly one splat scene, or none when name is null/empty.</summary>
         private void ShowOnly(string name)
         {
@@ -262,6 +266,12 @@ namespace VDGS
             var log = new StringBuilder();
             log.AppendLine("======== show '" + (name ?? "none") + "' @ "
                            + DateTime.Now.ToString("HH:mm:ss") + " ========");
+
+            if (!string.IsNullOrEmpty(name) && !ShaderBundle.CanDraw)
+            {
+                log.AppendLine("  " + CannotDrawReason + " - not loading any capture");
+                name = null;
+            }
 
             foreach (var s in m_Scenes)
             {
@@ -700,11 +710,8 @@ namespace VDGS
                 if (!m_SaidCannotDraw)
                 {
                     m_SaidCannotDraw = true;
-                    var why = ShaderBundle.Loaded
-                        ? "splat shaders are unsupported here - start the game with -force-d3d12"
-                        : "vdgs-shaders is missing or older than VDGS.dll - reinstall the mod";
-                    Log.LogInfo(why + ". Captures stay unloaded.");
-                    log.AppendLine("  " + why + " - not loading any capture");
+                    Log.LogInfo(CannotDrawReason + ". Captures stay unloaded.");
+                    log.AppendLine("  " + CannotDrawReason + " - not loading any capture");
                 }
                 return;
             }
