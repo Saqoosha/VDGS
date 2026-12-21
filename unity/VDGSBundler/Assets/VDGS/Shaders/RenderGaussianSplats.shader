@@ -21,12 +21,15 @@ CGPROGRAM
 #include "GaussianSplatting.hlsl"
 
 StructuredBuffer<uint> _OrderBuffer;
+// First splat of each draw batch. SV_InstanceID starts at 0 in every draw.
+StructuredBuffer<uint> _SplatDrawStarts;
+int _SplatDrawBatch;
 
-// Scene depth for manual occlusion. The splat pass renders into its own color-only RT:
+// Scene depth for manual occlusion. The splat pass renders into its own RT and depth:
 // binding the camera depth buffer as a depth attachment (SetRenderTarget with
 // CurrentActive) silently invalidates the whole bind on the game's HDR+PostProcessing
 // cameras under D3D12 - the splats then draw straight into the camera target and the
-// composite reads an empty RT. So no depth attachment, and the occlusion the hardware
+// composite reads an empty RT. So the camera depth stays out, and the occlusion the hardware
 // Z-test used to give is done here by sampling the camera depth texture instead.
 // The plugin forces DepthTextureMode.Depth on hooked cameras; where the texture is
 // absent (menu, offline render harness) the unbound SRV reads 0 = far plane under
@@ -60,7 +63,7 @@ float _SplatDepthClip;
 v2f vert (uint vtxID : SV_VertexID, uint instID : SV_InstanceID)
 {
     v2f o = (v2f)0;
-    instID = _OrderBuffer[instID];
+    instID = _OrderBuffer[_SplatDrawStarts[_SplatDrawBatch] + instID];
 	SplatViewData view = _SplatViewData[instID];
 	float4 centerClipPos = view.pos;
 	bool behindCam = centerClipPos.w <= 0;
@@ -78,6 +81,9 @@ v2f vert (uint vtxID : SV_VertexID, uint instID : SV_InstanceID)
 		uint idx = vtxID;
 		float2 quadPos = float2(idx&1, (idx>>1)&1) * 2.0 - 1.0;
 		quadPos *= 2;
+		// Shrink the quad to where this splat falls under 1/255, which the fragment shader
+		// discards anyway.
+		quadPos *= min(1.0, 0.5 * sqrt(max(0.0, log(255.0 * o.col.a))));
 
 		o.pos = quadPos;
 
@@ -87,14 +93,14 @@ v2f vert (uint vtxID : SV_VertexID, uint instID : SV_InstanceID)
 		// Keep every splat inside the clip volume in depth, as PlayCanvas does: the game
 		// camera's far plane is 900 m and the sky splats sit beyond it, so without this the
 		// hardware clips them and the dark skybox shows through. Splats nearer than the near
-		// plane are kept the same way. Order comes from the sort, not from this depth.
+		// plane are kept the same way. Order comes from the sort, not from this depth. The
+		// near plane itself is reserved for GaussianSaturated.shader's mark.
 		#if UNITY_REVERSED_Z
-		o.vertex.z = clamp(o.vertex.z, 0, o.vertex.w);
+		o.vertex.z = clamp(o.vertex.z, 0, o.vertex.w * 0.999);
 		#else
-		o.vertex.z = clamp(o.vertex.z, -o.vertex.w, o.vertex.w);
+		o.vertex.z = clamp(o.vertex.z, -o.vertex.w * 0.999, o.vertex.w);
 		#endif
-		// View-space depth of the splat centre - the same constant the quad's hardware
-		// depth test used when a depth attachment was still bound.
+		// View-space depth of the splat centre, for the scene-depth test below.
 		o.viewZ = centerClipPos.w;
 
 		// is this splat selected?

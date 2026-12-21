@@ -413,6 +413,7 @@ The same one the Tweak screen uses.
 | `POST /api/unbind` | `{}` for the current track, `{"track":"name"}` for any |
 | `POST /api/backdrop` | `{"splat":"name","on":true}` — black box around the capture (attaches only while it is upright) |
 | `POST /api/blackout` | `{"splat":"name","on":true}` — hide the game's ground plane and sky; its colliders stay |
+| `POST /api/fastcolour` | `{"on":true}` — blend every capture in 8 bits: faster on NVIDIA, slightly grainy, mostly slower on a Mac. Saved in `BepInEx/config` |
 | `POST /api/dump` | `{}` — write every loaded scene's hierarchy to `<game>/vdgs-hierarchy.txt` (what F10 does; VelociDrone uses F10 itself on macOS) |
 | `POST /api/collision` | `{"splat":"name","on":true}` — MeshCollider |
 | `POST /api/collisionview` | `{"splat":"name","mode":"wire"}` — hide / solid / wire |
@@ -444,7 +445,7 @@ Directly under `<VelociDrone>\app\`:
 | Symptom | Cause and fix |
 |---|---|
 | nothing appears | `-force-d3d12` missing. Check `graphicsDeviceType` in `vdgs-probe.log` |
-| `shaders NOT READY` | the bundle is empty. Under 1 MB means rebake (§2-2) |
+| `shaders NOT READY` | the bundle is empty, or older than the DLL. Under 1 MB means rebake (§2-2) |
 | `shader.isSupported=false` | same. A D3D12 bundle baked on macOS is always like this |
 | plugin never loads | check you did not launch over SSH (§3). No `BepInEx\config\` means the Chainloader never ran |
 | scattered debris | a stale `chunk.bin` from a previous conversion — the deploy now deletes those, so re-deploy. Otherwise outliers in the source; bound them with `align_ply.py --bounds` |

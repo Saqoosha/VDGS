@@ -23,12 +23,14 @@ compute 'SplatUtilities'                   supported=True
 速くなる」は一度そう結論して外した** — 3 シーンの実機値に当てはめたのが誤りで、同一
 ジオメトリで SH だけ 5.1 倍減らす統制比較を取ったら 6.5% しか動かなかった。
 
-効いた手。どれも品質を落とさない：
+効いた手。`FastColour` 以外は画がほぼ変わらない：
 
 - **視錐台カリング**（`m_FrustumCulling`、既定 on）— 内部視点で 10.7% 減、ピクセル完全一致
 - **culled な splat を view パスでも飛ばす**（`SplatCulled`）— FDF の内部視点で
   `8.71 ms` → `6.76 ms`、ピクセル完全一致。距離パスの判定を変えたら view パスも同じ関数を通る
 - **見える splat だけをソートする**（LOD 無し）— 12 視点の平均で 0.38 ms（6.7%）減
+- **不透明になった画素を閉じる・薄いクアッドを縮める** — 3060、720p、LOD 無しの平均で 17% 減。
+  8 bit で塗る `FastColour`（既定 off）も入れると 28%。3060 で一番重いのは画素の重ね塗り
 - **Float32 を避ける**。実機で `26.83 ms / 37.3 fps` → `17.30 ms / 57.8 fps`
 
 **品質は `High` を使う。** `Medium` 以下は drjohnson が 2.6 倍暗くなる（原因は未解明。
@@ -468,7 +470,7 @@ Unity は左手系 Y-up なので、届いたキャプチャはそのままだ�
   初版の placement にキーが無く、companion は更新時に利用者の placement を残すため
 - **パノラマは ply のファイルの座標で作る**（`sky_pano.py --frame` に ply を作ったのと同じ行列）。
   web 版は Unity 版を u で鏡映して W/2 ずらせば導ける。v の式は Unity と WebGL で符号が逆
-- **DLL とシェーダーバンドルは一緒に出す。** 古いバンドルでは黒に落ちる
+- **DLL とシェーダーバンドルは一緒に出す。** 古いバンドルだとキャプチャを 1 つも読まない
 - **検算は空の画像自身の太陽で。** 別の時刻の映像（DVR）の空と比べたら、鏡像（誤り）のほうがよく合うという数字が出た
 
 SuperSplat は skybox を運べないので、`tools/sky_to_splats.py` で空を splat の球にして ply に焼き込む。
@@ -918,12 +920,12 @@ PowerShell が待たない、payload に前回の資産が残る、など）、`
 
 **対処は「True Lens を切る」。** mod 側で支えられるかは未着手（[#27](https://github.com/Saqoosha/VDGS/issues/27)）。
 
-**RT の深度アタッチメントは付けない。** upstream の
+**splat の RT にカメラの深度を付けない。** upstream の
 `SetRenderTarget(rt, BuiltinRenderTextureType.CurrentActive)` は、ゲームの HDR +
 PostProcessing カメラ（D3D12）で**バインドごと無言で失敗する** — splat がカメラターゲット
 に直接描かれ、composite は空の RT を素通しし、暗い splat が Linear パイプラインの sRGB
-持ち上げを食う。色のみバインドし、前後関係は splat シェーダーで `_CameraDepthTexture` を
-サンプルして解く（`m_DepthClip`）。**エラーは 1 行も出ない。**
+持ち上げを食う。付いているのは自前の深度（不透明になった画素の印）だけで、前後関係は splat
+シェーダーで `_CameraDepthTexture` をサンプルして解く（`m_DepthClip`）。**エラーは 1 行も出ない。**
 
 **Windows では `-force-d3d12` 必須。** ソートの compute が SM6 の wave intrinsics を 41 箇所
 使う。`-force-vulkan` は**ゲーム自身**が描けない（VelociDrone が Vulkan 向けにビルドされて

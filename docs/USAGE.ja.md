@@ -398,6 +398,7 @@ F5・F6・F7・F8 は**使っていない**。F7 はトラックエディタの�
 | `POST /api/unbind` | `{}` で現在のトラック、`{"track":"name"}` で任意のトラック |
 | `POST /api/backdrop` | `{"splat":"name","on":true}` — 黒い箱（キャプチャが直立しているときだけ付く） |
 | `POST /api/blackout` | `{"splat":"name","on":true}` — ゲームの地面と空を消す。コライダーは残る |
+| `POST /api/fastcolour` | `{"on":true}` — 全キャプチャを 8 bit で塗る。NVIDIA で速く、少しざらつく。Mac ではほとんど遅くなる。`BepInEx/config` に保存 |
 | `POST /api/dump` | `{}` — ロード済み全シーンのヒエラルキーを `<game>/vdgs-hierarchy.txt` に書く（F10 と同じ。macOS では F10 をゲーム自身が使う） |
 | `POST /api/collision` | `{"splat":"name","on":true}` — MeshCollider |
 | `POST /api/collisionview` | `{"splat":"name","mode":"wire"}` — hide / solid / wire |
@@ -429,7 +430,7 @@ mod のハンドラに渡す前に `411 Length Required` で弾く。`curl -X PO
 | 症状 | 原因と対処 |
 |---|---|
 | 何も表示されない | `-force-d3d12` を付け忘れ。`vdgs-probe.log` の `graphicsDeviceType` を確認 |
-| `shaders NOT READY` | バンドルが空。サイズが 1MB 未満なら焼き直し（§2-2） |
+| `shaders NOT READY` | バンドルが空か、DLL より古い。サイズが 1MB 未満なら焼き直し（§2-2） |
 | `shader.isSupported=false` | 同上。macOS で焼いた D3D12 バンドルは必ずこうなる |
 | プラグインが読まれない | SSH から起動していないか確認（§3）。`BepInEx\config\` が生成されていなければ Chainloader に到達していない |
 | 破片が飛び散る | 前回の変換の `chunk.bin` が残っている。deploy が消すようになったので入れ直す。それでも出るなら元データの外れ値で、`align_ply.py --bounds` で箱を明示する |

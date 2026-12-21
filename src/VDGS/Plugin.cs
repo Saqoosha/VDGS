@@ -46,6 +46,7 @@ namespace VDGS
         private PerfLog m_Perf;
 
         private TrackBindings m_Bindings;
+        private BepInEx.Configuration.ConfigEntry<bool> m_FastColour;
         private string m_CurrentTrack;
         private bool m_SaidCannotDraw;
         private float m_TrackPollTimer;
@@ -70,6 +71,10 @@ namespace VDGS
 
             Log.LogInfo("VDGS injected. Probe log: " + Probe.LogPath);
             Probe.Write("Awake");
+
+            m_FastColour = Config.Bind("Render", "FastColour", false,
+                "Blend splats in 8 bits instead of half float: faster on NVIDIA, slightly darker and grainier.");
+            SplatRenderer.FastColour = m_FastColour.Value;
 
             LoadShaders();
             StartWebControl();
@@ -104,6 +109,7 @@ namespace VDGS
                     SetCollisionView = ApplyCollisionView,
                     SetOrientation = ApplyOrientation,
                     SetLod = ApplyLod,
+                    SetFastColour = on => { SplatRenderer.FastColour = on; m_FastColour.Value = on; },
                 };
                 if (!m_Web.Start(WebControl.kDefaultPort, report))
                 {
@@ -178,6 +184,7 @@ namespace VDGS
             {
                 { "track", m_CurrentTrack },
                 { "loaded", loaded },
+                { "fastColour", SplatRenderer.FastColour },
                 { "available", available },
                 { "bindings", m_Bindings.All() },
             };
@@ -247,6 +254,10 @@ namespace VDGS
             }
         }
 
+        private static string CannotDrawReason => ShaderBundle.Loaded
+            ? "splat shaders are unsupported here - start the game with -force-d3d12"
+            : "vdgs-shaders is missing or older than VDGS.dll - reinstall the mod";
+
         /// <summary>Shows exactly one splat scene, or none when name is null/empty.</summary>
         private void ShowOnly(string name)
         {
@@ -255,6 +266,12 @@ namespace VDGS
             var log = new StringBuilder();
             log.AppendLine("======== show '" + (name ?? "none") + "' @ "
                            + DateTime.Now.ToString("HH:mm:ss") + " ========");
+
+            if (!string.IsNullOrEmpty(name) && !ShaderBundle.CanDraw)
+            {
+                log.AppendLine("  " + CannotDrawReason + " - not loading any capture");
+                name = null;
+            }
 
             foreach (var s in m_Scenes)
             {
@@ -542,6 +559,7 @@ namespace VDGS
                         lod = lod == null ? one : lod + "," + one;
                     }
                 }
+                if (spawned > 0 && SplatRenderer.FastColour) shown += " (fast colour)";
                 m_Perf.Tick(splats, spawned, shown, lod);
             }
         }
@@ -692,9 +710,8 @@ namespace VDGS
                 if (!m_SaidCannotDraw)
                 {
                     m_SaidCannotDraw = true;
-                    Log.LogInfo("splat shaders are unsupported here - captures stay unloaded. " +
-                                "Start the game with -force-d3d12 to see them.");
-                    log.AppendLine("  shaders unsupported - not loading any capture");
+                    Log.LogInfo(CannotDrawReason + ". Captures stay unloaded.");
+                    log.AppendLine("  " + CannotDrawReason + " - not loading any capture");
                 }
                 return;
             }

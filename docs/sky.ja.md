@@ -77,7 +77,6 @@ R6 の実測：949 枚のうち、マスクが崩れたフレーム 161 枚を�
 - **パノラマは ply のファイルの座標で作る。** mod は capture の `worldToLocalMatrix` を渡すだけなので、
   Tweak の `turn` に空が追従する。`mirrorY` で読んだ `.ply` はさらに Y の鏡映を掛けて引く
 - 実行時に DXT1 ＋ mip へ圧縮する。4096×2048 で約 5.6 MB。**DLL とシェーダーバンドルは一緒に出す**
-  （古いバンドルだと `panorama shader is missing from the bundle` をログに出して黒に落ちる）
 - **equirect の継ぎ目に暗い破線が出る。** `atan2` が経度 ±180° で 0 と 1 に飛び、GPU が隣の画素との差分から
   最小ミップを選ぶ。パノラマ自体には暗い列は無い。半回転ずらした u の微分を `tex2Dgrad` に渡して直した
 - ログは `vdgs-track.log` に `sky: loaded sky.jpg 4096x2048 DXT1` → `sky: on`。
