@@ -163,6 +163,8 @@ inline void GlobalHistExclusiveScanWLT16(uint gtid, uint waveSize)
 [numthreads(US_DIM, 1, 1)]
 void Upsweep(uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID)
 {
+    LoadSortCount();
+
     //get the wave size
     const uint waveSize = getWaveSize();
     
@@ -428,6 +430,8 @@ inline void ExclusiveThreadBlockScanWLT16(uint gtid, uint gid, uint waveSize)
 [numthreads(SCAN_DIM, 1, 1)]
 void Scan(uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID)
 {
+    LoadSortCount();
+
     const uint waveSize = getWaveSize();
     if (waveSize >= 16)
         ExclusiveThreadBlockScanWGE16(gtid.x, gid.x, waveSize);
@@ -451,6 +455,8 @@ inline void LoadThreadBlockReductions(uint gtid, uint gid, uint exclusiveHistRed
 [numthreads(D_DIM, 1, 1)]
 void Downsweep(uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID)
 {
+    LoadSortCount();
+
     KeyStruct keys;
     OffsetStruct offsets;
     const uint waveSize = getWaveSize();

@@ -163,8 +163,7 @@ different quality. Only the format-side rule rejects it.
 - dependencies on `Unity.Mathematics`, `Unity.Collections` and `Burst`
 - `Unity.Profiling`
 
-What is left depends on UnityEngine alone. `GpuSorting.cs` already did, so it is unchanged
-apart from its namespace.
+What is left depends on UnityEngine alone. `GpuSorting.cs` already did.
 
 ### A frame
 
@@ -185,12 +184,11 @@ Camera.onPreCull
 `BeforeForwardAlpha` puts it **after opaque geometry and before transparents**, which is
 why depth against gates and the aircraft comes out right.
 
-### Culling shares the sort
+### Culling happens in the distance pass
 
-Frustum culling lives in the distance pass rather than in a separate compaction pass,
-because that pass already decides draw order. A culled splat is given the maximum sort key
-and lands past everything visible; the visible count is accumulated **one atomic per
-wave** and fed to `DrawProceduralIndirect`. Worth 10.7% at zero cost to the image — the
+Without levels of detail, the visible splats are gathered in splat order and only they are
+sorted. With levels, a culled splat is given the maximum sort key and lands past everything
+visible. Either way the visible count feeds `DrawProceduralIndirect`. Worth 10.7% at zero cost to the image — the
 derivation, and the two errors in it, are in [performance.md](performance.md).
 
 ### Why D3D12 is required
@@ -370,7 +368,7 @@ draws the shell (solid or wire). Bake is OpenVDB; see [SCENES.md](SCENES.md).
 | `SplatData.cs` | `meta.json` + five binaries → memory; the chunk guard |
 | `PlyLoader.cs` | `.ply` → the same buffers, at load time |
 | `SplatRenderer.cs` | GPU buffers, CommandBuffer construction, drawing, culling |
-| `GpuSorting.cs` | 8-bit radix sort (near-unmodified upstream) |
+| `GpuSorting.cs` | 8-bit radix sort (can take its count from the GPU) |
 | `ShaderBundle.cs` | fetches shaders from the AssetBundle |
 | `SplatScene.cs` | one capture's lifetime, discovery and placement |
 | `SplatCollision.cs` | `collision.bin` → MeshCollider (Y-mirror on `.ply`) |

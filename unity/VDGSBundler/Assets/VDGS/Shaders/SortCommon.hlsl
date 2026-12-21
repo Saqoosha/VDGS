@@ -38,11 +38,21 @@
 
 cbuffer cbGpuSorting : register(b0)
 {
-    uint e_numKeys;
     uint e_radixShift;
-    uint e_threadBlocks;
-    uint padding;
 };
+
+// VDGS: the key count and the partition count come from a buffer, not from the constants
+// above, because the number of visible splats is only known on the GPU. Every kernel that
+// uses them calls LoadSortCount() first.
+StructuredBuffer<uint> b_sortCount;     // { number of keys, number of partitions }
+static uint e_numKeys;
+static uint e_threadBlocks;
+
+inline void LoadSortCount()
+{
+    e_numKeys = b_sortCount[0];
+    e_threadBlocks = b_sortCount[1];
+}
 
 #if defined(KEY_UINT)
 RWStructuredBuffer<uint> b_sort;

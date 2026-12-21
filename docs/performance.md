@@ -37,7 +37,7 @@ free on unified memory and **dominant across PCIe**: an empty frame measured 17.
 the RTX 3060 — slower than drawing two million splats. **Reading a single pixel syncs just
 as hard** and transfers four bytes.
 
-### Breakdown
+### Breakdown (M1 Max, before culling — do not judge the RTX 3060 by it; see performance.ja.md)
 
 | Component | How it was isolated | Measured | Share |
 |---|---|---:|---:|
@@ -83,12 +83,10 @@ each. Every pixel identical.**
 
 1. `CSCalcDistances` tests each splat against the clip-space frustum. **This is where it
    belongs, because this is where draw order is decided**
-2. A culled splat gets **the maximum sort key**. The sort is ascending, so it parks past
-   everything visible
-3. `DrawProceduralIndirect` draws only the visible count, accumulated **one atomic per
-   wave** — three million contended increments would cost more than the cull saves
-
-That removes it from the rasteriser without a separate compaction pass.
+2. With levels of detail, a culled splat gets **the maximum sort key** and parks past
+   everything visible. Without levels, only the visible splats are gathered and sorted:
+   0.38 ms (6.7%) faster on average over 12 views on the RTX 3060
+3. `DrawProceduralIndirect` draws only the visible count
 
 **It does not remove it from `CSCalcViewData` by itself.** That kernel walks every splat in
 splat order, not draw order, so culled splats used to pay for the loads, the covariance and
@@ -302,8 +300,7 @@ bottleneck is not rasterisation**, so this family is capped low.
 
 ### Dropping the global sort
 
-The reference keeps a sorted list per tile; we run **one global sort over every splat**.
-Sorting measures 6%, so fixing it cannot return much.
+The reference keeps a sorted list per tile; we run **one global sort over the visible splats**.
 
 - [Hybrid Transparency](https://arxiv.org/pdf/2410.08129) — perspective-correct blending
   without a full sort
@@ -393,7 +390,7 @@ is 1.92M at 8.24 ms; drjohnson is 3.18M at 8.80 ms on High; in-game, 3M is rough
 | 1 | frustum culling + indirect draw | lossless | 10.7%, view-dependent | **shipped** |
 | 2 | the High format tier | most faithful | 37% against Float32 | **default** |
 | 3 | opacity-aware quad shrinking | lossless | small; pixel work is 6% | no |
-| 4 | sorting less often | more popping | 6% ceiling | no |
+| 4 | sorting less often | more popping | 0.5–1.1 ms of sorting left on the RTX 3060 | no |
 | 5 | LOD (Streamed SOG) | far field only | 23.1 → 10.9 ms on the RTX 3060 (2.98M drawn of 17.3M resident) | **done** (sorting the resident rest and load time unsolved) |
 | 6 | pruning | lossy | linear in what is cut | out of scope |
 

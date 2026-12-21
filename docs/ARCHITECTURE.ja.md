@@ -163,7 +163,7 @@ HLSL 側と一致していなければならず、**間違えても例外は出�
 - `Unity.Profiling`
 
 結果、依存は UnityEngine だけになった。`GpuSorting.cs` は元から UnityEngine のみに
-依存していたので、namespace 以外は無改変。
+依存していた。
 
 ### フレームの流れ
 
@@ -184,11 +184,10 @@ Camera.onPreCull
 `BeforeForwardAlpha` に入れることで、**不透明ジオメトリの後・透明の前**に描かれる。
 ゲートや機体との前後関係が正しく出るのはこのため。
 
-### カリングはソートに相乗りする
+### カリングは距離計算パスでやる
 
-視錐台カリングは専用の compaction パスではなく距離計算パスの中にある。そこが
-既に描画順を決めているから。カリングされた splat には最大のソートキーを与えて可視の
-後ろに追いやり、可視数は **wave ごとに 1 回の atomic** で数えて
+LOD の無いキャプチャは、可視 splat だけを splat 順に詰めてからソートする。LOD があるときは、
+カリングされた splat に最大のソートキーを与えて可視の後ろに追いやる。どちらも可視数を
 `DrawProceduralIndirect` に渡す。画質を落とさずに 10.7%。導出と、そこで踏んだ
 2 つの誤りは [performance.ja.md](performance.ja.md)。
 
@@ -368,7 +367,7 @@ HttpListener (:8777)
 | `SplatData.cs` | `meta.json` + 5 バイナリ → メモリ、chunk のガード |
 | `PlyLoader.cs` | `.ply` → 同じバッファ、ロード時に変換 |
 | `SplatRenderer.cs` | GPU バッファ確保、CommandBuffer 構築、描画、カリング |
-| `GpuSorting.cs` | 8bit radix sort（upstream ほぼ無改変） |
+| `GpuSorting.cs` | 8bit radix sort（個数を GPU から受け取れる） |
 | `ShaderBundle.cs` | AssetBundle からシェーダーを取得 |
 | `SplatScene.cs` | splat 1 つ分の生成・破棄・配置読み込み |
 | `SplatCollision.cs` | `collision.bin` → MeshCollider（`.ply` は Y 鏡映） |
