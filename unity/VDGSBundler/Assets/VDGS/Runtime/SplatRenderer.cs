@@ -349,7 +349,7 @@ namespace VDGS
         private GraphicsBuffer m_GpuSplatRun;
         private GraphicsBuffer m_GpuRunInfo;
         private GraphicsBuffer m_GpuActiveCount;
-        // Splats in the key buffer: the selected set, or all of them without levels.
+        // Splats the distance pass visits: the selected set, or all of them without levels.
         private int m_SortCount;
         private bool m_NeedCompact;
         private VDGS.Lod.LodSelector m_LodSelector;
@@ -916,8 +916,7 @@ namespace VDGS
                 cmd.DispatchCompute(cs, kGather, (m_SortCount + (int)gsX - 1) / (int)gsX, 1, 1);
             }
 
-            // Only the compacted range is sorted; the buffers stay sized for every
-            // resident splat so a selection that grows needs no reallocation.
+            // With levels, count is the selected set; without, the GPU has written it.
             m_SorterArgs.countOnGpu = visibleOnly;
             m_SorterArgs.count = (uint)m_SortCount;
             m_Sorter.Dispatch(cmd, m_SorterArgs);

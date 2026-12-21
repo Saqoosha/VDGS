@@ -63,10 +63,7 @@ RWStructuredBuffer<uint> _SplatSortKeys;
 // not it is on screen, and that per-splat cost is 87% of the frame - so the cheapest
 // thing to do with an invisible splat is not to look at it.
 //
-// The cull happens here, in the distance pass, because this is where the draw order is
-// decided. A culled splat gets the maximum sort key; the sort is ascending, so it parks
-// past every visible splat and the indirect draw simply stops before reaching it. That
-// removes it from the rasteriser without a separate compaction pass. CSCalcViewData runs
+// The cull happens in the distance pass, which decides the draw order. CSCalcViewData runs
 // in splat order rather than draw order, so it repeats the test through SplatCulled.
 float4x4 _MatrixObjectToClip;
 uint _CullEnabled;
@@ -83,8 +80,8 @@ float _CullCenterSlack;
 // 50 KB for three million - and stays in cache.
 RWStructuredBuffer<uint> _SplatChunkRadius;
 RWStructuredBuffer<uint> _SplatVisibleCount;
-// Splats the sort actually has to order: the level-of-detail selection's active set, or
-// every resident splat when the capture has no levels. A parked key still costs a full
+// Splats the distance pass visits: the level-of-detail selection's active set, or every
+// resident splat when the capture has no levels. A parked key still costs a full
 // pass of the radix sort, so the resident-but-unselected majority has to leave the buffer
 // rather than sit at the end of it.
 RWStructuredBuffer<uint> _SplatActiveCount;
@@ -176,9 +173,8 @@ void CSCalcDistances (uint3 id : SV_DispatchThreadID)
 
 // Sorting only the visible splats, for captures without levels of detail.
 //
-// CSCalcDistances above parks the culled splats behind the visible ones and lets the sort
-// carry all of them. These three passes drop them first: distances in splat order, a prefix
-// sum over the visible count of each block, then a gather into the front of the sort's input.
+// Three passes: distances in splat order, a prefix sum over the visible count of each
+// block, then a gather into the front of the sort's input.
 // The sort is dispatched indirectly with the visible count.
 //
 // The gather keeps splat order on purpose. Appending through one atomic counter is shorter,
@@ -207,9 +203,11 @@ void CSCalcDistancesVisible (uint3 id : SV_DispatchThreadID, uint gtid : SV_Grou
     if (idx < _SortCount)
     {
         float3 posObj = LoadSplatPos(idx);
-        bool visible = !SplatCulled(posObj, idx);
         float z = mul(_MatrixMV, float4(posObj, 1)).z;
-        _VisibleDistances[idx] = visible ? FloatToSortableUint(z) : 0xFFFFFFFFu;
+        uint key = SplatCulled(posObj, idx) ? 0xFFFFFFFFu : FloatToSortableUint(z);
+        _VisibleDistances[idx] = key;
+        // Same test as the gather: a NaN depth can produce the culled key too.
+        bool visible = key != 0xFFFFFFFFu;
         uint waveVisible = WaveActiveCountBits(visible);
         if (WaveIsFirstLane())
             InterlockedAdd(g_visibleInBlock, waveVisible);

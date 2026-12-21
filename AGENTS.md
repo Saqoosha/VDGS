@@ -18,16 +18,17 @@ compute 'SplatUtilities'                   supported=True
 
 ### 性能の要点（数字と導出は docs/performance.ja.md）
 
-**フレームの 87% は splat ごとの固定コスト。** 射影・2D 共分散・SH 評価が splat 1 つに
-つき 1 スレッド走る。帯域は 7%、ソートは 6%、画素の仕事は 6%。**「バイト/splat を減らせば
+**M1 Max ではフレームの 87% が splat ごとの固定コスト。RTX 3060 の判断には使わない** —
+3060 ではソートが 14〜40% あった（見える splat だけのソートを入れる前）。**「バイト/splat を減らせば
 速くなる」は一度そう結論して外した** — 3 シーンの実機値に当てはめたのが誤りで、同一
 ジオメトリで SH だけ 5.1 倍減らす統制比較を取ったら 6.5% しか動かなかった。
 
-効いた手は 3 つ。どれも品質を落とさない：
+効いた手。どれも品質を落とさない：
 
 - **視錐台カリング**（`m_FrustumCulling`、既定 on）— 内部視点で 10.7% 減、ピクセル完全一致
 - **culled な splat を view パスでも飛ばす**（`SplatCulled`）— FDF の内部視点で
   `8.71 ms` → `6.76 ms`、ピクセル完全一致。距離パスの判定を変えたら view パスも同じ関数を通る
+- **見える splat だけをソートする**（LOD 無し）— 12 視点の平均で 0.38 ms（6.7%）減
 - **Float32 を避ける**。実機で `26.83 ms / 37.3 fps` → `17.30 ms / 57.8 fps`
 
 **品質は `High` を使う。** `Medium` 以下は drjohnson が 2.6 倍暗くなる（原因は未解明。
@@ -520,7 +521,7 @@ src/VDGS/
   Vp8l/            ロスレス WebP デコーダ（UnityEngine 非依存）
   Lod/             LodSelector: 見かけの大きさの帯 + 予算 + ヒステリシスで葉ごとの段を選ぶ
   SplatRenderer.cs 描画本体（CommandBuffer + compute sort）
-  GpuSorting.cs    8bit radix sort（upstream からほぼ無改変）
+  GpuSorting.cs    8bit radix sort（個数を GPU から受け取れる）
   SplatScene.cs    1つの splat シーンの生成・破棄と placement.json の読み込み
   SplatCollision.cs      collision.bin -> MeshCollider（.ply は読み込み時に Y 鏡映）
   SplatCollisionView.cs  コリジョン殻の描画（半透明＋背面カリング / ワイヤー）

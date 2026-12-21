@@ -41,7 +41,10 @@ namespace VDGS
         /// memory for nothing and not reading it at all.
         /// </summary>
         internal static bool CanDraw =>
-            Loaded && SplatShader.isSupported && CompositeShader.isSupported;
+            Loaded && !Stale && SplatShader.isSupported && CompositeShader.isSupported;
+
+        /// <summary>The bundle was baked before the kernels this DLL calls existed.</summary>
+        internal static bool Stale => SplatUtilities != null && !SplatUtilities.HasKernel("CSCompactVisible");
 
         /// <summary>Loads the bundle from &lt;game&gt;/vdgs/. Safe to call twice.</summary>
         internal static bool Load(string vdgsDir, StringBuilder report)
@@ -112,7 +115,8 @@ namespace VDGS
                             + " debugBoxes="         + (DebugBoxesShader != null)
                             + " black="              + (BlackShader != null)
                             + " panoSky="            + (PanoSkyShader != null)
-                            + " splatUtilities="     + (SplatUtilities != null));
+                            + " splatUtilities="     + (SplatUtilities != null)
+                            + " stale="              + Stale);
 
             return Loaded;
         }

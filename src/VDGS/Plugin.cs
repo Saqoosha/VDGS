@@ -692,9 +692,13 @@ namespace VDGS
                 if (!m_SaidCannotDraw)
                 {
                     m_SaidCannotDraw = true;
-                    Log.LogInfo("splat shaders are unsupported here - captures stay unloaded. " +
-                                "Start the game with -force-d3d12 to see them.");
-                    log.AppendLine("  shaders unsupported - not loading any capture");
+                    Log.LogInfo(ShaderBundle.Stale
+                        ? "vdgs-shaders is older than VDGS.dll - captures stay unloaded. Install both from the same build."
+                        : "splat shaders are unsupported here - captures stay unloaded. " +
+                          "Start the game with -force-d3d12 to see them.");
+                    log.AppendLine(ShaderBundle.Stale
+                        ? "  shader bundle older than the DLL - not loading any capture"
+                        : "  shaders unsupported - not loading any capture");
                 }
                 return;
             }
