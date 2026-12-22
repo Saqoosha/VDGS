@@ -8,11 +8,17 @@ sampled over their two long axes, the distance to the nearest sample is taken on
 A wall ends up about 2 x radius thick; at 400 Hz and 150 km/h a drone moves 0.10 m a step, so keep it above that.
 
 Free-standing blobs smaller than --min-size metres are dropped. --clear takes flown paths (a json list of [x, y, z] lists): what
-is left within --clear-radius of a path that several flights passed through is haze, not a wall, and is cut out before meshing.
+is left within --clear-radius of a flown path is haze, not a wall, and is cut out before meshing. --clear-visits counts cells
+visited in a 3x3x3 neighbourhood, summed over the flights, so one flight straight through is enough. Asking for several flights
+was tried on UDGP 2026 R3 and left invisible walls where only one or two had flown. The price is that a path tracked slightly
+too low cuts the floor it skims: use --close on an upper storey.
 
 --floor takes a json list of six numbers, the height y = c . (1, X, Z, X^2, XZ, Z^2) with X = x/20 and Z = z/20. Bare concrete
 trains into haze with no surface to find, so the ground floor is given as this fitted sheet: the shell is cut off at it, and
 --floor-out writes the sheet as its own mesh, to be joined on after decimation.
+
+--close x0,z0,x1,z1,y0,y1,area is for an upper storey: inside that rectangle, a hole in what stands between heights y0 and y1
+that is smaller than area square metres is a gap in the scan, and is filled level with its rim. A real opening is larger.
 """
 import argparse
 import json
@@ -88,7 +94,8 @@ def main():
     ap.add_argument("--min-size", type=float, default=0.5)
     ap.add_argument("--clear")
     ap.add_argument("--clear-radius", type=float, default=0.15)
-    ap.add_argument("--clear-flights", type=int, default=3)
+    ap.add_argument("--clear-visits", type=int, default=3)
+    ap.add_argument("--close")
     ap.add_argument("--floor")
     ap.add_argument("--floor-out")
     a = ap.parse_args()
@@ -118,10 +125,31 @@ def main():
         for path in json.load(open(a.clear)):
             i = np.unique(np.ravel_multi_index(cells(np.array(path)).T, shape))
             count.reshape(-1)[i] = np.minimum(count.reshape(-1)[i].astype(int) + 1, 250)
-        dense = nd.uniform_filter(count.astype(np.float32), 3) * 27 >= a.clear_flights
+        dense = nd.uniform_filter(count.astype(np.float32), 3) * 27 >= a.clear_visits
         near = nd.distance_transform_edt(~dense) * a.voxel < a.clear_radius
         print(f"cells cut from the flown paths: {(solid & near).sum():,} of {near.sum():,}")
         solid &= ~near
+
+    if a.close:
+        x0, z0, x1, z1, y0, y1, area = [float(t) for t in a.close.split(",")]
+        i0, k0, i1, k1 = [int(round((t - o) / a.voxel)) for t, o in zip((x0, z0, x1, z1), (lo[0], lo[2]) * 2)]
+        j0, j1 = [int(round((t - lo[1]) / a.voxel)) for t in (y0, y1)]
+        band = solid[i0:i1, j0:j1, k0:k1]          # a view: filling it fills solid
+        col = band.any(1)
+        top = band.shape[1] - 1 - band[:, ::-1].argmax(1)
+        lab, n = nd.label(~col)
+        size = np.bincount(lab.ravel(), minlength=n + 1) * a.voxel ** 2
+        filled = 0
+        for m, sl in enumerate(nd.find_objects(lab), 1):
+            if size[m] >= area or any(s.start == 0 or s.stop == w for s, w in zip(sl, col.shape)):
+                continue
+            box = tuple(slice(max(s.start - 4, 0), s.stop + 4) for s in sl)
+            hole = lab[box] == m
+            rim = nd.binary_dilation(hole, np.ones((3, 3)), 3) & col[box]
+            i, k = np.nonzero(hole)
+            band[box[0].start + i, int(np.median(top[box][rim])), box[1].start + k] = True
+            filled += size[m]
+        print(f"closed {filled:.1f} m2 of gaps; left open: {', '.join('%.1f' % t for t in sorted(size[1:][size[1:] >= area]))} m2")
 
     if a.floor:
         coef = json.load(open(a.floor))
