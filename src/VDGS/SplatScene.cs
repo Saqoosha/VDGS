@@ -23,7 +23,6 @@ namespace VDGS
         private SplatRenderer m_Renderer;
 
         internal string Name { get; }
-        internal bool Spawned => m_Go != null;
         /// <summary>On screen: spawned and fully uploaded. What /api/status calls "shown".</summary>
         internal bool Shown => m_Go != null && !Loading && m_Renderer != null && m_Renderer.UploadError == null;
 
@@ -364,12 +363,17 @@ namespace VDGS
                 if (m_Renderer.UploadError != null)
                 {
                     report.AppendLine(Name + ": upload failed - " + m_Renderer.UploadError);
-                    Despawn(); // so Show or the next track poll can start a fresh load
+                    Despawn(); // so Show can start a fresh load
                     return true;
                 }
                 report.AppendLine(Name + ": uploaded in "
                                   + (Time.realtimeSinceStartup - m_UploadStarted).ToString("0.0") + " s");
-                if (m_Decor != null) Decorate(report);
+                try { if (m_Decor != null) Decorate(report); }
+                catch (Exception e)
+                {
+                    report.AppendLine(Name + ": drawn, but setting up its surroundings failed - " + e.Message);
+                    Debug.LogException(e);
+                }
                 return true;
             }
 
@@ -387,7 +391,14 @@ namespace VDGS
             }
             report.AppendLine(Name + ": " + data.Describe());
             m_UploadStarted = Time.realtimeSinceStartup;
-            Finish(data, job.Mirror, job.Collision, report);
+            try { Finish(data, job.Mirror, job.Collision, report); }
+            catch (Exception e)
+            {
+                report.AppendLine(Name + ": load failed - " + e.GetType().Name + ": " + e.Message);
+                Debug.LogException(e);
+                Despawn(); // a half-built renderer would report itself as shown
+                return true;
+            }
             report.AppendLine(Name + ": loaded in " + waited.ToString("0.0") + " s, set up in "
                               + (Time.realtimeSinceStartup - m_UploadStarted).ToString("0.00") + " s");
             m_ReportUpload = true;
@@ -439,6 +450,8 @@ namespace VDGS
             public SplatCollision.Prepared Collision;
         }
         private Decor m_Decor;
+        /// <summary>False until the upload ends; until then settings are only saved, and Decorate reads them.</summary>
+        private bool Decorated => m_Go != null && m_Decor == null;
 
         /// <summary>Backdrop, sky, blackout and collision, once the capture is drawable.</summary>
         private void Decorate(StringBuilder report)
@@ -563,6 +576,7 @@ namespace VDGS
         {
             var p = LoadPlacement();
             var spawned = m_Go != null;
+            var decorated = Decorated;
             int? lodLeaves = null;
             long[] lodActive = null;
             if (m_Renderer != null && m_Renderer.LodLeaves > 0)
@@ -579,10 +593,10 @@ namespace VDGS
                 up: p.up,
                 turn: p.turn,
                 mirrorY: MirrorFor(p),
-                backdropOn: spawned ? SplatBackdrop.IsAttached(m_Go.transform) : p.backdrop,
-                blackoutOn: spawned ? WorldBlackout.Wants(Name) : BlackoutFor(p),
-                collisionOn: spawned ? SplatCollision.IsEnabled(m_Go.transform) : p.collision,
-                collisionView: spawned ? SplatCollisionView.ModeOn(m_Go.transform) : p.collisionView,
+                backdropOn: decorated ? SplatBackdrop.IsAttached(m_Go.transform) : p.backdrop,
+                blackoutOn: decorated ? WorldBlackout.Wants(Name) : BlackoutFor(p),
+                collisionOn: decorated ? SplatCollision.IsEnabled(m_Go.transform) : p.collision,
+                collisionView: decorated ? SplatCollisionView.ModeOn(m_Go.transform) : p.collisionView,
                 lodDetail: spawned && m_Renderer != null ? m_Renderer.LodDetail : p.lodDetail,
                 lodBudget: spawned && m_Renderer != null ? m_Renderer.LodBudget : p.lodBudget,
                 lodLeaves: lodLeaves,
@@ -613,7 +627,7 @@ namespace VDGS
             p.backdrop = on;
             SavePlacementData(p, log);
 
-            if (m_Go == null)
+            if (!Decorated)
             {
                 log?.AppendLine(Name + ": backdrop " + (on ? "on" : "off") + " (applies when spawned)");
                 return;
@@ -651,7 +665,7 @@ namespace VDGS
             p.blackout = on;
             SavePlacementData(p, log);
 
-            if (m_Go == null)
+            if (!Decorated)
             {
                 log?.AppendLine(Name + ": blackout " + (on ? "on" : "off") + " (applies when spawned)");
                 return;
@@ -696,7 +710,7 @@ namespace VDGS
 
             var off = mode == SplatCollisionView.kOff;
 
-            if (m_Go == null)
+            if (!Decorated)
             {
                 // Same rule as below, for a capture that is not spawned: do not record a
                 // view for something with no mesh to draw.
@@ -755,7 +769,7 @@ namespace VDGS
             p.collision = on;
             SavePlacementData(p, log);
 
-            if (m_Go == null)
+            if (!Decorated)
             {
                 log?.AppendLine(Name + ": collision " + (on ? "on" : "off") + " (applies when spawned)");
                 return;

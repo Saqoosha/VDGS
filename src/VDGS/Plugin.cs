@@ -532,7 +532,7 @@ namespace VDGS
                 string lod = null;
                 foreach (var s in m_Scenes)
                 {
-                    if (!s.Spawned) continue;
+                    if (!s.Shown) continue;
                     spawned++;
                     splats += s.SplatCount;
                     shown = shown == null ? s.Name : shown + "," + s.Name;

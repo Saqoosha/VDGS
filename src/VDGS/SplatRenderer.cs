@@ -464,10 +464,11 @@ namespace VDGS
         /// <summary>Queues a raw buffer's contents in slices; byte offsets, which SetData honours for byte[].</summary>
         private void QueueSlices(GraphicsBuffer buf, byte[] src, int length)
         {
-            for (int at = 0; at < length; at += kUploadSlice)
+            for (int at = 0, n; at < length; at += n) // += kUploadSlice would wrap near 2 GiB
             {
-                int from = at, n = Math.Min(kUploadSlice, length - at);
-                QueueStep(n, () => buf.SetData(src, from, from, n));
+                n = Math.Min(kUploadSlice, length - at);
+                int from = at, count = n;
+                QueueStep(count, () => buf.SetData(src, from, from, count));
             }
         }
 

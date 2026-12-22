@@ -17,13 +17,8 @@ import type { CollisionView, Scene, Status, UpAxis } from '../types'
 
 const UP_AXES: UpAxis[] = ['+x', '-x', '+y', '-y', '+z', '-z']
 
-// Mirror alone reparses the whole .ply (SplatScene.SetOrientation does a full
-// Despawn()+Spawn(), not a transform update - see the module comment on that function),
-// so /api/status stops answering for the entire respawn. The project's own bench notes
-// measure this at up to 13-14s for a large capture with spherical harmonics; this bound
-// sits comfortably past that so a genuinely stuck respawn (a crash mid-flip, or a capture
-// the plugin quietly refused) still resolves to something on screen instead of a spinner
-// that runs forever.
+// Mirror reloads the whole capture; the longest measured load is 13-14s. Past this bound
+// the control gives up waiting instead of spinning forever.
 const MIRROR_TIMEOUT_MS = 20_000
 
 /**
@@ -68,7 +63,8 @@ export default function Control({
   const available = state?.available ?? []
   const loaded = state?.loaded ?? []
   const shownName = loaded[0]
-  const shown = available.find((s) => s.name === shownName)
+  // A mirror flip reloads the capture: keep its controls up while it does.
+  const shown = available.find((s) => s.name === shownName) ?? available.find((s) => s.loading)
 
   return (
     <div>
@@ -183,13 +179,13 @@ function ShownBlock({
   // is *the* answer is what keeps this from flapping while several polls land during one
   // multi-second respawn.
   useEffect(() => {
-    if (mirrorWant.current !== null && scene.mirror === mirrorWant.current) {
+    if (mirrorWant.current !== null && scene.mirror === mirrorWant.current && !scene.loading) {
       mirrorWant.current = null
       clearMirrorTimer()
       setMirrorPending(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scene.mirror])
+  }, [scene.mirror, scene.loading])
 
   // A different capture can become `shown` (the Show button on another row) while a
   // mirror toggle on this one is still in flight - ShownBlock has no `key`, so it is

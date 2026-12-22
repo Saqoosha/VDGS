@@ -212,6 +212,26 @@ describe('mirror pending state', () => {
     expect(mirrorCheckbox()).not.toBeDisabled()
   })
 
+  it('keeps the controls up, still pending, while the flipped capture reloads', async () => {
+    mockOkFetch()
+    const before = sample(scene({ kind: 'ply', mirror: false }))
+    const reloading: Status = {
+      ...sample(scene({ kind: 'ply', mirror: true, shown: false, loading: true })),
+      loaded: [],
+    }
+    const after = sample(scene({ kind: 'ply', mirror: true }))
+    const refresh = vi.fn().mockResolvedValue(reloading)
+    const { rerender } = render(<Control state={before} refresh={refresh} />)
+
+    fireEvent.click(mirrorCheckbox()!)
+    rerender(<Control state={reloading} refresh={refresh} />)
+    expect(screen.getByText(/respawning/i)).toBeInTheDocument()
+    expect(mirrorCheckbox()).toBeDisabled()
+
+    rerender(<Control state={after} refresh={refresh} />)
+    await waitFor(() => expect(screen.queryByText(/respawning/i)).toBeNull())
+  })
+
   it('does not clear on a poll that still reports the old value', async () => {
     mockOkFetch()
     const before = sample(scene({ kind: 'ply', mirror: false }))

@@ -44,7 +44,7 @@ namespace VDGS
             }
             catch (Exception e)
             {
-                error = "ply load failed: " + e.Message;
+                error = "ply load failed: " + e.GetBaseException().Message;
                 return null;
             }
         }
