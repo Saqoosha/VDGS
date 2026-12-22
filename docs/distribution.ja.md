@@ -209,7 +209,7 @@ build metadata にする：
 **`publish.sh` は R2 に上げてから deploy する。**
 逆にすると、**まだ無いファイルを指すリストを必ず一度公開する**ことになる。
 
-**deploy は Worker のコードも上げる。** `wrangler deploy` はサイトと一緒に `worker/`（`/scene/`・
+**deploy は Worker のコードも上げる。** `cf deploy` はサイトと一緒に `worker/`（`/scene/`・
 `/track/`・`/app/` を R2 に、`/dvr/` を ghostline に振り分けるルーティング）を出すので、古いか未マージの
 ブランチから上げると**ルーティングを巻き戻す**。
 live の Worker がどのコミットから来たかは読み戻せないので、`tools/check_worker_source.sh` が
@@ -279,9 +279,9 @@ viewer の `vite build` は `public/` を丸ごと dist に写すので、`publi
 R2 は Range 対応で streaming（回線が切れても再開できる）、`immutable` で長期キャッシュ
 （公開ファイルは同じ名前で中身が変わらない）。
 
-- **`wrangler` は `a@saqoo.sh` で認証済み**（`~/.wrangler/config/default.toml`）。
-  `npx wrangler` でそのまま使える。**ダッシュボードは要らない** — カスタムドメインは
-  `wrangler.jsonc` の `routes` に `custom_domain: true` で付く
+- **`cf` は `a@saqoo.sh` で認証済み。** 設定は `worker/cloudflare.config.ts`（assets の場所だけ
+  `worker/wrangler.config.ts`）。バンドルは Wrangler が裏で作るので devDependency に残してある。
+  **ダッシュボードは要らない** — カスタムドメインは `domains` で付く
 - **saqoo.sh のゾーンは `User-Agent: Python-urllib/*` を 403 で弾く。** curl も
   companion（`VDGSCompanion`）も 200。スクリプトから叩くときは UA を変える
 

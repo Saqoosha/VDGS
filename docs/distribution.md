@@ -199,10 +199,10 @@ page's links cannot disagree. R2 supports Range, so downloads stream and resume 
 dropped connection, and `immutable` gives them a long cache (a published name never changes
 contents).
 
-- **`wrangler` is already authenticated as `a@saqoo.sh`**
-  (`~/.wrangler/config/default.toml`), so `npx wrangler` just works. **The dashboard is not
-  needed** — the custom domain is attached through `routes` with `custom_domain: true` in
-  `wrangler.jsonc`
+- **`cf` is already authenticated as `a@saqoo.sh`.** The configuration is
+  `worker/cloudflare.config.ts`, with only the assets folder in `worker/wrangler.config.ts`.
+  Wrangler stays as a devDependency because it does the bundling. **The dashboard is not
+  needed** — the custom domain is attached through `domains`
 - **The saqoo.sh zone rejects `User-Agent: Python-urllib/*` with a 403.** curl gets 200 and
   so does the companion (`VDGSCompanion`). Set a UA when calling it from a script
 

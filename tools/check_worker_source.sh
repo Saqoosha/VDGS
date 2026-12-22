@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Refuse a deploy that would put a Worker other than origin/master's live.
 #
-# `wrangler deploy` ships this checkout's worker/ - the routing that sends /scene/, /track/
+# `cf deploy` ships this checkout's worker/ - the routing that sends /scene/, /track/
 # and /app/ to R2, and /dvr/ to ghostline.saqoo.sh - along with the site. publish.sh is about
 # captures, so a checkout on an old or unmerged branch would revert the live routing as a
 # side effect. Which commit the live Worker came
