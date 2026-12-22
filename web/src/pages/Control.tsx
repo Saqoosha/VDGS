@@ -17,13 +17,7 @@ import type { CollisionView, Scene, Status, UpAxis } from '../types'
 
 const UP_AXES: UpAxis[] = ['+x', '-x', '+y', '-y', '+z', '-z']
 
-// Mirror alone reparses the whole .ply (SplatScene.SetOrientation does a full
-// Despawn()+Spawn(), not a transform update - see the module comment on that function),
-// so /api/status stops answering for the entire respawn. The project's own bench notes
-// measure this at up to 13-14s for a large capture with spherical harmonics; this bound
-// sits comfortably past that so a genuinely stuck respawn (a crash mid-flip, or a capture
-// the plugin quietly refused) still resolves to something on screen instead of a spinner
-// that runs forever.
+// How long to wait for the plugin to report the flip; the reload itself shows as `loading`.
 const MIRROR_TIMEOUT_MS = 20_000
 
 /**
@@ -68,7 +62,8 @@ export default function Control({
   const available = state?.available ?? []
   const loaded = state?.loaded ?? []
   const shownName = loaded[0]
-  const shown = available.find((s) => s.name === shownName)
+  // A mirror flip reloads the capture: keep its controls up while it does.
+  const shown = available.find((s) => s.name === shownName) ?? available.find((s) => s.loading)
 
   return (
     <div>
@@ -116,6 +111,10 @@ function CaptureRow({ index, scene, onShow }: { index: string; scene: Scene; onS
             <span className="font-mono text-[10px] tracking-[0.2em] text-signal uppercase">
               shown
             </span>
+          ) : scene.loading ? (
+            <span className="font-mono text-[10px] tracking-[0.2em] text-muted-foreground uppercase">
+              loading…
+            </span>
           ) : null}
         </div>
         <p className="mt-1.5 font-mono text-[11px] tracking-[0.04em] text-muted-foreground">
@@ -130,8 +129,12 @@ function CaptureRow({ index, scene, onShow }: { index: string; scene: Scene; onS
           ) : null}
         </p>
       </div>
-      <Button variant={scene.shown ? 'ghost' : 'default'} disabled={scene.shown} onClick={onShow}>
-        {scene.shown ? 'Shown' : 'Show'}
+      <Button
+        variant={scene.shown || scene.loading ? 'ghost' : 'default'}
+        disabled={scene.shown || scene.loading}
+        onClick={onShow}
+      >
+        {scene.shown ? 'Shown' : scene.loading ? 'Loading…' : 'Show'}
       </Button>
     </li>
   )
@@ -413,10 +416,10 @@ function ShownBlock({
             <StampCheck
               label="mirror"
               checked={scene.mirror}
-              disabled={mirrorPending}
+              disabled={mirrorPending || scene.loading}
               onChange={(on) => toggleMirror(on)}
             />
-            {mirrorPending ? (
+            {mirrorPending || scene.loading ? (
               // Mirror reparses the whole .ply, so the click otherwise produces nothing
               // at all until the respawn finishes several seconds later - this is the
               // difference between "working" and "dead". Disabling the checkbox too:
@@ -427,7 +430,7 @@ function ShownBlock({
                 role="status"
               >
                 <span className="mr-1 animate-pulse">◐</span>
-                respawning to flip it
+                {mirrorPending ? 'respawning to flip it' : 'loading'}
               </p>
             ) : null}
           </div>

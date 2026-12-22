@@ -151,7 +151,8 @@ namespace VDGS
                     { "colorFormat", s.ColorFormat },
                     { "shFormat", s.ShFormat },
                     { "bytes", s.Bytes },
-                    { "shown", s.Spawned },
+                    { "shown", s.Shown },
+                    { "loading", s.Loading },
                     { "scale", status.Scale },
                     { "y", status.YOffset },
                     { "x", status.XOffset },
@@ -177,7 +178,7 @@ namespace VDGS
                           }
                         : null },
                 });
-                if (s.Spawned) loaded.Add(s.Name);
+                if (s.Shown) loaded.Add(s.Name);
             }
 
             return new System.Collections.Generic.Dictionary<string, object>
@@ -276,8 +277,8 @@ namespace VDGS
             foreach (var s in m_Scenes)
             {
                 var want = !string.IsNullOrEmpty(name) && s.Name == name;
-                if (want && !s.Spawned) s.Spawn(log);
-                else if (!want && s.Spawned) { s.Despawn(); log.AppendLine(s.Name + ": despawned"); }
+                if (want && !s.Active) s.Spawn(log);
+                else if (!want && s.Active) { s.Despawn(); log.AppendLine(s.Name + ": despawned"); }
             }
 
             try { File.AppendAllText(Probe.LogPath, log.ToString()); } catch { }
@@ -381,7 +382,7 @@ namespace VDGS
                 // Nothing should stay on screen for a track that is no longer bound.
                 if (string.Equals(target, m_CurrentTrack, StringComparison.OrdinalIgnoreCase))
                     foreach (var s in m_Scenes)
-                        if (s.Spawned) s.Despawn();
+                        if (s.Active) s.Despawn();
             }
 
             log.AppendLine();
@@ -522,6 +523,7 @@ namespace VDGS
 
             m_Web?.Pump();
             PollTrack();
+            PollLoads();
 
             if (m_Perf != null)
             {
@@ -530,7 +532,7 @@ namespace VDGS
                 string lod = null;
                 foreach (var s in m_Scenes)
                 {
-                    if (!s.Spawned) continue;
+                    if (!s.Shown) continue;
                     spawned++;
                     splats += s.SplatCount;
                     shown = shown == null ? s.Name : shown + "," + s.Name;
@@ -547,6 +549,59 @@ namespace VDGS
                 if (spawned > 0 && SplatRenderer.FastColour) shown += " (fast colour)";
                 m_Perf.Tick(splats, spawned, shown, lod);
             }
+        }
+
+        private readonly StringBuilder m_PollLog = new StringBuilder();
+
+        private void PollLoads()
+        {
+            var log = m_PollLog;
+            log.Length = 0;
+            foreach (var s in m_Scenes)
+                s.PollLoad(log);
+            if (log.Length > 0)
+            {
+                // Both: a bound track's spawn is requested from the track log, and its
+                // outcome belongs next to the "track changed" line that asked for it.
+                var text = log.ToString();
+                try { File.AppendAllText(Probe.LogPath, text); } catch { }
+                try { File.AppendAllText(m_TrackLogPath, text); } catch { }
+            }
+        }
+
+        private GUIStyle m_LoadStyle;
+
+        // The game has no HUD of ours, and a load used to freeze the frame with no word
+        // about why. One line, top centre, only while something loads.
+        private void OnGUI()
+        {
+            string line = null;
+            foreach (var s in m_Scenes)
+            {
+                if (!s.Loading) continue;
+                var one = "VDGS  loading " + s.Name + " - " + s.LoadStage
+                          + "  " + s.LoadSeconds.ToString("0") + " s";
+                line = line == null ? one : line + "\n" + one;
+            }
+            if (line == null) return;
+
+            if (m_LoadStyle == null)
+            {
+                m_LoadStyle = new GUIStyle(GUI.skin.label)
+                {
+                    fontSize = Mathf.Max(14, Screen.height / 50),
+                    wordWrap = false,
+                    padding = new RectOffset(12, 12, 8, 8),
+                };
+                m_LoadStyle.normal.textColor = Color.white;
+            }
+            var content = new GUIContent(line);
+            var size = m_LoadStyle.CalcSize(content);
+            // Centred under the lap timer: the game's own labels fill the top corners.
+            var rect = new Rect((Screen.width - size.x) / 2f, Screen.height * 0.1f, size.x, size.y);
+            GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f,
+                            new Color(0f, 0f, 0f, 0.6f), 0f, 0f);
+            GUI.Label(rect, content, m_LoadStyle);
         }
 
         /// <summary>
@@ -618,7 +673,7 @@ namespace VDGS
             {
                 foreach (var s in m_Scenes)
                 {
-                    if (!s.Spawned) continue;
+                    if (!s.Active) continue;
                     s.Despawn();
                     log.AppendLine("  " + s.Name + ": despawned, '" + sceneName + "' has no world");
                 }
@@ -660,7 +715,7 @@ namespace VDGS
                                    + m_CurrentTrack + "' is no longer bound");
                     foreach (var s in m_Scenes)
                     {
-                        if (!s.Spawned) continue;
+                        if (!s.Active) continue;
                         s.Despawn();
                         log.AppendLine("  " + s.Name + ": despawned");
                     }
@@ -714,8 +769,8 @@ namespace VDGS
             foreach (var s in m_Scenes)
             {
                 var want = wanted.Contains(s.Name);
-                if (want && !s.Spawned) s.Spawn(log);
-                else if (!want && s.Spawned) { s.Despawn(); log.AppendLine("  " + s.Name + ": despawned"); }
+                if (want && !s.Active) s.Spawn(log);
+                else if (!want && s.Active) { s.Despawn(); log.AppendLine("  " + s.Name + ": despawned"); }
             }
         }
 
