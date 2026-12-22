@@ -12,7 +12,7 @@
 ```
   Mac（開発）                          Windows（実行）
 ┌──────────────────────┐          ┌────────────────────────────────┐
-│ .ply / .spz          │          │  VelociDrone (Unity 2021.3.45f2)│
+│ .ply / .spz          │          │  VelociDrone (Unity 6000.3.26f1)│
 │   │                  │          │  ┌──────────────────────────┐  │
 │   │ verify_orient.py │          │  │ BepInEx 5.4 (Doorstop)   │  │
 │   ▼                  │          │  │   └─ VDGS.dll            │  │
@@ -24,19 +24,19 @@
 │ または .ply そのまま │   (scp)  │  └──────────────────────────┘  │
 │                      │          │            ▲                    │
 │ VDGSBundler          │          │            │ HTTP               │
-│ (Unity 2021.3.45f2)  │          └────────────┼────────────────────┘
+│ (Unity 6000.3.26f1)  │          └────────────┼────────────────────┘
 │   │ ※Windows で焼く │                       │
 │   ▼                  │                  ブラウザ（LAN 上の任意のマシン）
 │ vdgs-shaders ────────┼──────────────────────┘
 └──────────────────────┘
 ```
 
-Unity プロジェクトが2つあるのは意図的。**バージョンを分けざるを得ない**：
+Unity プロジェクトが2つあるのは意図的：
 
 | | Unity | 理由 |
 |---|---|---|
-| `unity/VDGSBundler` | **2021.3.45f2** | シェーダーはゲームと同一バージョンでしか読めない |
-| `unity/VDGSConverter` | **2022.3.x** | UnityGaussianSplatting が `com.unity.collections` 2.x に依存し、2021.3 に入らない |
+| `unity/VDGSBundler` | **6000.3.26f1** | シェーダーはゲームのエンジンと描画パイプライン（URP）に合わせる必要がある |
+| `unity/VDGSConverter` | **2022.3.x** | プレーンなバイナリを書くだけなので、作ったときの版のまま |
 
 変換の出力はプレーンなバイナリなので、Converter 側のバージョンは何でもいい。
 Bundler 側だけが厳密。
@@ -55,7 +55,7 @@ VelociDrone のトラックエディタで置けるオブジェクトは、素�
    ゲームに無いので、プレハブに載せても参照が壊れる
 2. **compute shader を dispatch する主体がいない。** splat のソートは毎フレーム
    compute を回す必要があり、それを駆動する C# がどこかで動いていなければならない
-3. **CommandBuffer をカメラに挿す必要がある。** 描画はマテリアル1枚では完結せず、
+3. **描画パスをカメラに足す必要がある。** 描画はマテリアル1枚では完結せず、
    カメラのレンダリングパイプラインに割り込む
 
 だからコード注入（BepInEx）が要る。AssetBundle は**シェーダーの入れ物としてのみ**使う。
@@ -158,19 +158,18 @@ HLSL 側と一致していなければならず、**間違えても例外は出�
 `SplatRenderSystem` + `SplatRenderer` は upstream の移植だが、以下を落としてある：
 
 - 編集機能（selection / cutouts / export）
-- URP・HDRP のパス（VelociDrone は Built-in RP）
+- Built-in RP・HDRP のパス（VelociDrone は 2026 年 12 月から URP。URP のパスは `SplatPass.cs`）
 - `Unity.Mathematics` / `Unity.Collections` / `Burst` への依存
 - `Unity.Profiling`
 
-結果、依存は UnityEngine だけになった。`GpuSorting.cs` は元から UnityEngine のみに
-依存していた。
+結果、依存は UnityEngine とゲーム自身の URP だけになった。`GpuSorting.cs` は UnityEngine のみ。
 
 ### フレームの流れ
 
 ```
-Camera.onPreCull
+RenderPipelineManager.beginCameraRendering
   └ GatherSplatsForCamera      表示中の splat を集めて手前から奥に並べる
-  └ CommandBuffer を構築
+  └ SplatPass を積む           カメラごと・フレームごとの URP パス。中で記録するのは：
        ├ GetTemporaryRT        splat 専用の RT を確保（R16G16B16A16_SFloat）
        ├ CalcDistances         カメラ距離を計算し、同時に視錐台カリング
        ├ SortPoints            GPU radix sort
@@ -178,11 +177,11 @@ Camera.onPreCull
        ├ CalcViewData          各 splat のスクリーン空間データを compute で計算
        ├ DrawProceduralIndirect  可視 splat を手前から 8 回に分けて instancing 描画、間に不透明な画素を閉じる
        └ Composite             RT をカメラターゲットに合成
-  └ CameraEvent.BeforeForwardAlpha に挿す
+  └ RenderPassEvent.BeforeRenderingTransparents で走る
 ```
 
-`BeforeForwardAlpha` に入れることで、**不透明ジオメトリの後・透明の前**に描かれる。
-ゲートや機体との前後関係が正しく出るのはこのため。
+`BeforeRenderingTransparents` に入れることで、**不透明ジオメトリの後・透明の前**に描かれる。
+ゲートや機体の本体との前後関係が正しく出るのはこのため。
 
 ### カリングは距離計算パスでやる
 
@@ -368,6 +367,7 @@ HttpListener (:8777)
 | `SplatData.cs` | `meta.json` + 5 バイナリ → メモリ、chunk のガード |
 | `PlyLoader.cs` | `.ply` → 同じバッファ、ロード時に変換 |
 | `SplatRenderer.cs` | GPU バッファ確保、CommandBuffer 構築、描画、カリング |
+| `SplatPass.cs` | そのコマンドをカメラのフレームに入れる URP の描画パス |
 | `GpuSorting.cs` | 8bit radix sort（個数を GPU から受け取れる） |
 | `ShaderBundle.cs` | AssetBundle からシェーダーを取得 |
 | `SplatScene.cs` | splat 1 つ分の生成・破棄・配置読み込み |
@@ -385,7 +385,6 @@ HttpListener (:8777)
 | `web/` | Vite + React のコントロール UI（ガウシアン粒子場。Control / Library） |
 | `Probe.cs` | ランタイム環境の実測ダンプ（F9） |
 | `PerfLog.cs` | フレームタイム記録 |
-| `PostProcessFix.cs` | D3D12 強制の副作用対応（**効かない**。経緯の記録として残置） |
 
 ---
 

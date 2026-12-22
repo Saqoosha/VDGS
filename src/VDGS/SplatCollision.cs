@@ -400,9 +400,8 @@ namespace VDGS
                 // instead, which costs a stutter but still produces a working collider.
                 // Debug, not VdgsPlugin.Log, and that is a compromise rather than a preference.
                 // The project's rule is to log through BepInEx, because BepInEx.cfg sets
-                // UnityLogListening = false and Player.log is buried under PostProcessing
-                // spam. But this file is symlinked into unity/VDGSConverter, which compiles
-                // it WITHOUT BepInEx, so naming VdgsPlugin here breaks the editor test that
+                // UnityLogListening = false on Windows, but this file is symlinked into
+                // unity/VDGSConverter, which compiles it WITHOUT BepInEx, so naming VdgsPlugin here breaks the editor test that
                 // exists to exercise this exact code. Until there is a UnityEngine-only seam
                 // onto the plugin log, this warning is hard to see in game.
                 Debug.LogWarning("[VDGS] BakeMesh failed, cooking inline: " + failure.Message);

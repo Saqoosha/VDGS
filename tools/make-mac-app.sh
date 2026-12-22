@@ -49,7 +49,11 @@ say "baking the Metal shader bundle"
 BUNDLE="$ROOT/build/bundles/OSX/vdgs-shaders"
 if [ -z "${VDGS_SKIP_BAKE:-}" ]; then
   mkdir -p "$(dirname "$BUNDLE")"
-  /Applications/Unity/Hub/Editor/2021.3.45f2/Unity.app/Contents/MacOS/Unity \
+  # The game's own editor line. A Metal bundle from 6000.3.6f1 was checked in the
+  # 6000.3.26f1 game, so the newest installed 6000.3 will do.
+  UNITY="$(ls -d /Applications/Unity/Hub/Editor/6000.3.*/Unity.app/Contents/MacOS/Unity 2>/dev/null | sort -V | tail -1 || true)"
+  [ -n "$UNITY" ] || { echo "no Unity 6000.3 editor in the Hub folder" >&2; exit 1; }
+  "$UNITY" \
     -batchmode -quit -nographics \
     -projectPath "$ROOT/unity/VDGSBundler" \
     -executeMethod BuildBundles.BuildMac \
@@ -57,14 +61,8 @@ if [ -z "${VDGS_SKIP_BAKE:-}" ]; then
     -logFile "$ROOT/build/bake-mac.log"
 fi
 [ -f "$BUNDLE" ] || { echo "no Metal shader bundle at $BUNDLE" >&2; exit 1; }
-# A bundle this small means the shaders baked as unsupported: they declare wave intrinsics,
-# and a project whose graphics API is not set for the target compiles them away without
-# failing. It loads fine and every shader reports isSupported=false. The Metal bundle runs
-# about 437 KB; the Windows one about 1.5 MB.
-BUNDLE_BYTES=$(wc -c < "$BUNDLE" | tr -d ' ')
-[ "$BUNDLE_BYTES" -ge 200000 ] || {
-  echo "shader bundle is only $BUNDLE_BYTES bytes - it baked as unsupported" >&2; exit 1; }
-echo "   bundle ok: $BUNDLE_BYTES bytes"
+. "$ROOT/tools/_bundle.sh"
+check_bundle "$BUNDLE" 200000
 
 # ---------------------------------------------------------------- web UI
 say "building the control UI"

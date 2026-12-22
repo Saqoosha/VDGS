@@ -81,14 +81,9 @@ fi
 # trusted. The splat shaders declare "#pragma require wavebasic/waveballot" and a project
 # whose graphics API is not D3D12 compiles them away without failing: the bundle loads,
 # and every shader reports isSupported=false. Nothing in the game or its logs says why.
-# D3D12 runs about 1.5 MB. The Metal bundle - which lives one directory over and is what
-# make-mac-app.sh stages into this same payload folder - is about 437 KB.
+. "$ROOT/tools/_bundle.sh"
+check_bundle "$BUNDLE"
 BUNDLE_BYTES=$(wc -c < "$BUNDLE" | tr -d ' ')
-[ "$BUNDLE_BYTES" -ge 1000000 ] || {
-  echo "shader bundle is only $BUNDLE_BYTES bytes - that is the Metal bundle, or it baked" >&2
-  echo "unsupported. Either way every splat shader in it is dead. Re-bake before releasing." >&2
-  exit 1; }
-echo "   bundle ok: $BUNDLE_BYTES bytes"
 
 # ---------------------------------------------------------------- web UI
 say "building the control UI"

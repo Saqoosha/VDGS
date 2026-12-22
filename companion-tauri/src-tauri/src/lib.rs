@@ -271,11 +271,10 @@ impl Host {
                         .into(),
                 );
             }
-            let root = game::root(&app);
             let Some(bundled) = game::bundled_mod_dir(&resource_dir) else {
                 return Err("This build carries no mod payload.".into());
             };
-            host.install_current_mod(&root, &bundled, log)
+            host.install_current_mod(&app, &bundled, log)
         });
     }
 
@@ -778,12 +777,13 @@ impl Host {
     /// The loader first: a mod on a loader that cannot start is no mod.
     fn install_current_mod(
         &self,
-        root: &Path,
+        app: &Path,
         bundled: &Path,
         log: &mut dyn FnMut(String),
     ) -> Result<(), String> {
-        // Not "is a loader here" but "is it ours": an official BepInEx has the same
-        // files and a preloader that dies on arm64.
+        game::refuse_old_engine(app)?;
+        let root = &game::root(app);
+        // Not "is a loader here" but, on macOS, "is it the pinned one".
         if !bepinex::is_ours(root) {
             bepinex::install(root, log, &mut |p| self.percent(Some(p)))
                 .map_err(|e| e.to_string())?;
@@ -810,9 +810,12 @@ impl Host {
                 let want = game::dll_file_version(&bundled.join("BepInEx/plugins/VDGS.dll"));
                 // No DLL at all means it was uninstalled, and that choice stands.
                 let installed = root.join("BepInEx/plugins/VDGS.dll").is_file();
-                if installed && game::needs_mod_update(have.as_deref(), want.as_deref()) {
+                let older = game::needs_mod_update(have.as_deref(), want.as_deref());
+                if installed && older && game::is_old_engine(&app) {
+                    log("kept the older mod: the new one needs the VelociDrone update".into());
+                } else if installed && older {
                     log("updating the mod before starting".into());
-                    host.install_current_mod(&root, &bundled, log).map_err(|e| {
+                    host.install_current_mod(&app, &bundled, log).map_err(|e| {
                         format!("The mod could not be updated, so the game was not started: {e}")
                     })?;
                 }

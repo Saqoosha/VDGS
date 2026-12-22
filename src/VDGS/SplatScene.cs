@@ -868,8 +868,7 @@ namespace VDGS
                 // instead of the file's real values, and every mutator in this class is
                 // load-mutate-save. Left silent, the first control someone touches would
                 // write those defaults straight over their alignment with nothing to say
-                // it happened - and a crash mid-write (AGENTS.md: the game can crash
-                // under -force-d3d12 within minutes of sitting on the menu) leaves a
+                // it happened - and a crash mid-write leaves a
                 // truncated file that would otherwise be lost the same way. Logged, and
                 // the bad file is moved aside so the next Save() cannot overwrite it -
                 // the original values survive on disk for recovery.

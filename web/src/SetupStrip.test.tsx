@@ -45,6 +45,13 @@ describe('the setup strip', () => {
     expect(screen.queryByText(/missing:/i)).toBeNull()
   })
 
+  it('asks for the game update before the mod is installed', () => {
+    const update = 'the VelociDrone update (run its launcher)'
+    render(<SetupStrip state={state({ mod: null, missing: [update, 'the mod'], ready: false })} />)
+    expect(screen.getByText(`missing: ${update}`)).toBeInTheDocument()
+    expect(screen.queryByText(/not installed/i)).toBeNull()
+  })
+
   it('will not offer to install or reinstall the mod while the game is running', () => {
     render(<SetupStrip state={state({ running: true })} />)
     expect(screen.getByRole('button', { name: /reinstall mod/i })).toBeDisabled()
@@ -103,8 +110,8 @@ describe('the setup strip', () => {
     expect(screen.getByText('True Lens').closest('[lang]')?.getAttribute('lang')).toBe('en')
     // The symptom leads: it is what makes someone read the rest, so it is asserted
     // rather than left to whatever wording the sentence happens to carry.
-    expect(screen.getByText(/scans will not appear/i)).toBeInTheDocument()
-    expect(screen.getByText(/never reach the screen/i)).toBeInTheDocument()
+    expect(screen.getByText(/scans will be slow/i)).toBeInTheDocument()
+    expect(screen.getByText(/several times a frame/i)).toBeInTheDocument()
   })
 
   it('offers the newer app only when the host says there is one, and asks the host to open it', () => {

@@ -402,7 +402,7 @@ is 1.92M at 8.24 ms; drjohnson is 3.18M at 8.80 ms on High; in-game, 3M is rough
 ## How to measure
 
 ```bash
-UNITY=/Applications/Unity/Hub/Editor/2021.3.45f2/Unity.app/Contents/MacOS/Unity
+UNITY=/Applications/Unity/Hub/Editor/6000.3.26f1/Unity.app/Contents/MacOS/Unity
 "$UNITY" -batchmode -quit -projectPath unity/VDGSBundler -executeMethod RenderBench.Run \
   -vdgsScene "$PWD/build/splats/<name>" -vdgsSize 1024 -vdgsFrames 120 -logFile - | grep BENCH
 ```

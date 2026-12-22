@@ -46,7 +46,7 @@ rm -f "$TAR"
 echo "== baking =="
 ssh -o BatchMode=yes "$HOST" \
   "${REMOTE_GAME}powershell -ExecutionPolicy Bypass -File (Join-Path $REMOTE_ROOT_PS 'build-shaders-win.ps1')" \
-  2>&1 | quiet | grep -E "\[VDGS\] (built|building)|Shader error|error CS|installed ->|BUNDLE NOT PRODUCED"
+  2>&1 | quiet | grep -E "\[VDGS\] (built|building)|Shader error|error CS|installed ->|BUNDLE NOT PRODUCED|not found at|unpack failed"
 
 # A bundle under a megabyte means the shaders were baked unsupported: they declare
 # #pragma require wavebasic/waveballot and get silently dropped unless the project's

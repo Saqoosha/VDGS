@@ -37,8 +37,8 @@ $homeDir = $env:USERPROFILE
 $game = if ($env:VDGS_GAME) { $env:VDGS_GAME } else { Join-Path $homeDir 'Downloads\Velocidrone Windows Launcher\app' }
 $task = 'VDGS-Bench'
 
-$editor = Join-Path $homeDir 'UnityEditors\2021.3.45f2\Editor\Unity.exe'
-if (-not (Test-Path $editor)) { throw "Unity 2021.3.45f2 not found at $editor" }
+$editor = Join-Path $homeDir 'UnityEditors\6000.3.26f1\Editor\Unity.exe'
+if (-not (Test-Path $editor)) { throw "Unity 6000.3.26f1 not found at $editor" }
 
 if (Test-Path $Tgz) {
     Write-Output '== unpacking project =='

@@ -87,12 +87,11 @@ if (Test-Path $probe) {
 } else { Write-Output "(absent)" }
 
 # BepInEx.cfg has UnityLogListening = false, so Unity's own exceptions only reach
-# Player.log - where PostProcessing's D3D12 complaint repeats until the file is tens of
-# megabytes. Filter it or the real lines are unfindable.
-Write-Output "`n=== Player.log, minus the PostProcessing spam ==="
+# Player.log.
+Write-Output "`n=== Player.log, minus stack frames ==="
 if (Test-Path $player) {
     Get-Content $player -Tail 400 |
-        Where-Object { $_ -notmatch 'KEyeHistogramClear|MultiScaleVODownsample|PostProcessing|^\s*at |^\s*$|ArgumentException' } |
+        Where-Object { $_ -notmatch '^\s*at |^\s*$' } |
         Select-Object -Last 25
 } else { Write-Output "(absent)" }
 

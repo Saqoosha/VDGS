@@ -39,9 +39,8 @@ namespace VDGS
         ///
         /// The splat shader declares wave intrinsics, so it bakes as unsupported without
         /// D3D12 - the bundle still loads and every asset still resolves, and only
-        /// isSupported says otherwise. Starting the game from VelociDrone's own launcher
-        /// lands exactly here, and it is the difference between reading a capture into
-        /// memory for nothing and not reading it at all.
+        /// isSupported says otherwise. A game running on Direct3D 11 lands here, and it is
+        /// the difference between reading a capture into memory for nothing and not reading it.
         /// </summary>
         internal static bool CanDraw =>
             Loaded && SplatShader.isSupported && CompositeShader.isSupported && SaturatedShader.isSupported;
