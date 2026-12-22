@@ -7,9 +7,8 @@
     drops the plugin and shaders in place, and creates a desktop shortcut that
     launches the game with -force-d3d12.
 
-    That last part matters more than it looks: the splat shaders need Shader
-    Model 6 wave intrinsics, which DX11 does not have. Launched normally, the
-    mod loads and renders nothing at all, with no error anywhere obvious.
+    The game picks Direct3D 12 by itself. The flag stops it falling back to 11,
+    where the splat shaders cannot run and the mod draws nothing.
 
 .PARAMETER GamePath
     Path to the folder containing velocidrone.exe. Auto-detected when omitted.
@@ -30,7 +29,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 
-$BepInExUrl = 'https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.5/BepInEx_win_x64_5.4.23.5.zip'
+$BepInExUrl = 'https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.6/BepInEx_win_x64_5.4.23.6.zip'
 
 function Write-Step($msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
 function Write-Ok($msg)   { Write-Host "    $msg" -ForegroundColor Green }
@@ -79,6 +78,9 @@ Write-Ok $game
 # Refuse to touch a build the shaders cannot match: the bundle is version-locked.
 $dataDir = Join-Path $game 'velocidrone_Data'
 if (-not (Test-Path $dataDir)) { throw "velocidrone_Data not found next to the exe - is this the right folder?" }
+if (-not (Test-Path (Join-Path $dataDir 'Managed\Unity.RenderPipelines.Universal.Runtime.dll'))) {
+    throw "This VelociDrone is older than the December 2026 update. Start it once from its own launcher, then run this again."
+}
 
 # ---------------------------------------------------------------- BepInEx
 
@@ -86,7 +88,7 @@ Write-Step 'Checking BepInEx'
 if (Test-Path (Join-Path $game 'BepInEx\core\BepInEx.Preloader.dll')) {
     Write-Ok 'already installed'
 } else {
-    Write-Ok 'downloading BepInEx 5.4.23.5'
+    Write-Ok 'downloading BepInEx 5.4.23.6'
     $zip = Join-Path $env:TEMP 'vdgs-bepinex.zip'
     try {
         Invoke-WebRequest -Uri $BepInExUrl -OutFile $zip -UseBasicParsing
@@ -180,7 +182,6 @@ Write-Host ''
 Write-Host 'VDGS installed.' -ForegroundColor Green
 Write-Host ''
 Write-Host '  1. Launch with the "VelociDrone (VDGS)" desktop shortcut.' -ForegroundColor White
-Write-Host '     It passes -force-d3d12. Without it nothing will render.' -ForegroundColor Yellow
 Write-Host '  2. Put converted captures in:' -ForegroundColor White
 Write-Host "       $vdgsDir\<name>\   (meta.json + 5 .bin files)"
 Write-Host '  3. Open the control panel while the game runs:' -ForegroundColor White

@@ -255,7 +255,7 @@ namespace VDGS
         }
 
         private static string CannotDrawReason => ShaderBundle.Loaded
-            ? "splat shaders are unsupported here - start the game with -force-d3d12"
+            ? "splat shaders are unsupported here - on Windows the game must run on Direct3D 12"
             : "vdgs-shaders is missing or older than VDGS.dll - reinstall the mod";
 
         /// <summary>Shows exactly one splat scene, or none when name is null/empty.</summary>
@@ -448,24 +448,9 @@ namespace VDGS
                 }
             }
 
-            // Post-process volumes are often created after the scene finishes loading, so
-            // a single pass here finds nothing. Sweep a few times over the next seconds.
-            StartCoroutine(SweepAutoExposure());
-
             // Spawning is driven entirely by which track is loaded (see PollTrack), not
             // by which Unity scene it happens to sit on. A scenery hosts many tracks, so
             // a scene-level filter would show a capture on every track sharing that map.
-        }
-
-        private System.Collections.IEnumerator SweepAutoExposure()
-        {
-            var report = new StringBuilder();
-            for (int i = 0; i < 6; i++)
-            {
-                PostProcessFix.DisableAutoExposure(report);
-                yield return new WaitForSeconds(2f);
-            }
-            try { File.AppendAllText(Probe.LogPath, report.ToString()); } catch { }
         }
 
         /// <summary>
@@ -700,8 +685,8 @@ namespace VDGS
         /// <summary>Spawns exactly the splats bound to this track; despawns the rest.</summary>
         private void ApplyTrackBinding(string track, StringBuilder log)
         {
-            // Nothing on this machine can draw a capture - the game was started without
-            // -force-d3d12, so the splat shader baked as unsupported. Spawning anyway
+            // Nothing on this machine can draw a capture - the game runs on Direct3D 11, so
+            // the splat shaders are unsupported. Spawning anyway
             // reads the whole capture into memory and pins it, a hundred megabytes and a
             // multi-second stall per track change, to show nothing. Said once rather than
             // per track, because it will not change while the game is running.

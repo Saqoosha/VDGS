@@ -511,7 +511,7 @@ Mac でスレッドプールの最小数を上げても 61 秒で変わらなか
 ## 測り方
 
 ```bash
-UNITY=/Applications/Unity/Hub/Editor/2021.3.45f2/Unity.app/Contents/MacOS/Unity
+UNITY=/Applications/Unity/Hub/Editor/6000.3.6f1/Unity.app/Contents/MacOS/Unity
 "$UNITY" -batchmode -quit -projectPath unity/VDGSBundler -executeMethod RenderBench.Run \
   -vdgsScene "$PWD/build/splats/<name>" -vdgsSize 1024 -vdgsFrames 120 -logFile - | grep BENCH
 ```

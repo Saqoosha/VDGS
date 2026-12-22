@@ -22,17 +22,16 @@ INSTALL
 2. Launch the game with the "VelociDrone (VDGS)" shortcut the installer put on
    your desktop.
 
-   *** The shortcut passes -force-d3d12. This is not optional. ***
-
-   The splat renderer sorts on the GPU using Shader Model 6 wave intrinsics,
-   which DirectX 11 does not have. Started normally, the mod loads correctly
-   and draws nothing, with no obvious error.
+   The game uses Direct3D 12 by default and its own launcher works too. The
+   shortcut also passes -force-d3d12, because on DirectX 11 the mod loads
+   and draws nothing.
 
 
 REQUIREMENTS
 ------------
 
-  - VelociDrone built on Unity 2021.3.45f2 (1.16 or later)
+  - VelociDrone, December 2026 update or later (Unity 6). Start the game once
+    from its own launcher to get it
   - A GPU that supports Direct3D 12
   - Windows x64
 
@@ -105,7 +104,8 @@ Two things worth knowing:
 IF NOTHING SHOWS UP
 -------------------
 
-  Nothing at all           You forgot -force-d3d12. Use the shortcut.
+  Nothing at all           The game is older than December 2026: start it once
+                           from its own launcher. Or it runs on DirectX 11.
   "shaders NOT READY"      Reinstall; vdgs-shaders is missing or truncated.
   Debris everywhere        Giant unconstrained gaussians, or a leftover
                            chunk.bin. See docs/SCENES.md.

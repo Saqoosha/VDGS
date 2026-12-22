@@ -55,6 +55,7 @@ pub fn spawn(app: &Path) -> std::io::Result<std::process::Child> {
             format!("missing {}", exe.display()),
         ));
     }
+    make_executable(&exe)?;
     Command::new("/usr/bin/arch")
         .arg("-arm64")
         .arg("-e")
@@ -68,8 +69,21 @@ pub fn spawn(app: &Path) -> std::io::Result<std::process::Child> {
         .spawn()
 }
 
-/// Windows: `velocidrone.exe -force-d3d12`. Without that flag the splat shaders are
-/// unsupported and nothing says why. `winhttp.dll` injects Doorstop on its own.
+/// The game's own patcher leaves the executable without its x bit after an update; only its
+/// Play button sets it. A player who updates and then comes here would get "permission denied".
+#[cfg(target_os = "macos")]
+fn make_executable(exe: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut mode = std::fs::metadata(exe)?.permissions();
+    if mode.mode() & 0o100 == 0 {
+        mode.set_mode(mode.mode() | 0o755);
+        std::fs::set_permissions(exe, mode)?;
+    }
+    Ok(())
+}
+
+/// Windows: `velocidrone.exe -force-d3d12`. The game picks Direct3D 12 by itself; the flag
+/// stops it falling back to 11, where the splat shaders are unsupported. `winhttp.dll` injects Doorstop on its own.
 #[cfg(windows)]
 pub fn spawn(game: &Path) -> std::io::Result<std::process::Child> {
     let exe = game.join("velocidrone.exe");
@@ -154,6 +168,18 @@ mod tests {
         );
         assert_eq!(e["DYLD_LIBRARY_PATH"], "/tmp/Data");
         assert_eq!(e["DYLD_INSERT_LIBRARIES"], "libdoorstop.dylib");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_freshly_patched_game_gets_its_x_bit() {
+        use std::os::unix::fs::PermissionsExt;
+        let exe = std::env::temp_dir().join(format!("vdgs-x-bit-{}", std::process::id()));
+        std::fs::write(&exe, b"x").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o644)).unwrap();
+        make_executable(&exe).unwrap();
+        assert_eq!(std::fs::metadata(&exe).unwrap().permissions().mode() & 0o777, 0o755);
+        std::fs::remove_file(&exe).unwrap();
     }
 
     #[cfg(target_os = "macos")]

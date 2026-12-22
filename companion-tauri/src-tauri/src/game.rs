@@ -60,6 +60,19 @@ pub fn is_game(app: &Path) -> bool {
     exe(app).is_file()
 }
 
+/// Whether this is a VelociDrone from before the December 2026 move to Unity 6 and URP.
+///
+/// The mod references URP, so it cannot load there. Asked as "assemblies present, URP not"
+/// so that a folder this cannot read is not reported as an old game.
+pub fn is_old_engine(app: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    let managed = app.join("Contents/Resources/Data/Managed");
+    #[cfg(windows)]
+    let managed = app.join("velocidrone_Data/Managed");
+    managed.join("UnityEngine.CoreModule.dll").is_file()
+        && !managed.join("Unity.RenderPipelines.Universal.Runtime.dll").is_file()
+}
+
 /// macOS: the `.app`'s parent (`Data/`) is GameRootPath.
 #[cfg(target_os = "macos")]
 pub fn root(app: &Path) -> PathBuf {
@@ -1070,6 +1083,21 @@ pub fn install_ply(root: &Path, ply: &Path) -> io::Result<String> {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
+
+    #[test]
+    fn old_engine_is_assemblies_without_urp() {
+        let app = tmp();
+        assert!(!is_old_engine(&app), "unreadable folder is not called old");
+        #[cfg(target_os = "macos")]
+        let managed = app.join("Contents/Resources/Data/Managed");
+        #[cfg(windows)]
+        let managed = app.join("velocidrone_Data/Managed");
+        fs::create_dir_all(&managed).unwrap();
+        fs::write(managed.join("UnityEngine.CoreModule.dll"), b"x").unwrap();
+        assert!(is_old_engine(&app));
+        fs::write(managed.join("Unity.RenderPipelines.Universal.Runtime.dll"), b"x").unwrap();
+        assert!(!is_old_engine(&app));
+    }
 
     #[test]
     fn scenes_lists_dirs_and_plys_dir_wins() {

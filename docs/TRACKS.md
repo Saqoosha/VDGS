@@ -44,13 +44,8 @@ Build in the game's editor as usual. **The mod takes no keys at all** — F7 (sa
 the arrow keys (move object) stay the game's. Placement is tuned from the
 **Tweak** screen.
 
-Two things matter from the VDGS side:
-
-- **The game must be running with `-force-d3d12`.** Without it no capture draws at all and
-  nothing says why. The companion's `FLY` always passes it
-- **Do not linger in the menus.** Left on the main menu under D3D12 the **game crashes**
-  after about five minutes. It crashes with the plugin removed too, so the mod is not
-  involved — see [AGENTS.md](../AGENTS.md). Inside the editor or a track it does not happen
+**On Windows the game must be running on D3D12.** That is its default, so there is normally
+nothing to do. On DX11 no capture draws at all and nothing says why
 
 **Swapping what is shown stalls a frame** (tens of megabytes go to the GPU). A bare `.ply`
 is **re-parsed every time**: 13–14 seconds at four million splats.
@@ -101,7 +96,7 @@ is not permission; the per-source verdicts are in [AGENTS.md](../AGENTS.md).
 |---|---|
 | In the editor, no picture | No binding for that track name — or you renamed it |
 | In the editor, the **wrong** capture | The track-name lookup fell through to the flight HUD label, which still holds the last track flown. Reload the track |
-| Nothing draws, ever | Not launched with `-force-d3d12`; or `vdgs-shaders` is under 1 MB and needs re-baking |
+| Nothing draws, ever | The game is older than December 2026, or runs on DX11; or `vdgs-shaders` is under 1 MB and needs re-baking |
 | You fly through walls | No `collision.bin`, or the walls are thinner than 10 cm |
 | Published, and it sits in the wrong place | `placement.json` was not included, or the person who downloaded it renamed the track |
 | The game dies after ~5 minutes | Left sitting on the main menu; nothing to do with the mod |

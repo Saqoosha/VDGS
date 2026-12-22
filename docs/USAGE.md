@@ -18,16 +18,16 @@ operation.
 
 | | |
 |---|---|
-| VelociDrone | a Unity 2021.3.45f2 build (verified on 1.16 and later) |
-| GPU | **D3D12 capable**. DX11 will not work — see §3 |
-| BepInEx | 5.4.23.5 win_x64 |
+| VelociDrone | the December 2026 update or later (built on Unity 6000.3.26f1). The older Unity 2021 build does not load this mod |
+| GPU | Windows: **D3D12 capable**. DX11 will not work — see §3 |
+| BepInEx | 5.4.23.6 |
 
 **To build the mod:**
 
 | | |
 |---|---|
 | .NET SDK | to compile `src/VDGS` |
-| Unity 2021.3.45f2 | to bake the shader AssetBundle. **Windows only** |
+| Unity 6000.3.26f1 | to bake the shader AssetBundle. The D3D12 one **only on Windows** |
 | Unity 2022.3.x | optional — only for the offline `.ply` converter |
 
 The mod reads `.ply` files directly, so **converting a capture is optional**. Convert when
@@ -42,8 +42,8 @@ press **Install mod** - the DLL, the baked shader bundle and the control UI all 
 the app carries them; there is no zip to find. Published and installed tracks share one
 table below; press **Get** to install one. Making a new track from your own capture is
 **Add track** (pick a `.ply`, name it, Create) — naming and binding finish there, then
-**Fly** and **Tweak** for placement ([TRACKS.md](TRACKS.md)). **Fly** starts the game with
-`-force-d3d12`. **BepInEx still has to be installed first** (2-1).
+**Fly** and **Tweak** for placement ([TRACKS.md](TRACKS.md)). **Fly** starts the game.
+BepInEx is fetched and installed along with the mod.
 
 By hand from a release: `vdgs-mod-<version>.zip` already contains the DLL,
 a baked shader bundle and the control UI, so nothing has to be built:
@@ -56,12 +56,12 @@ a baked shader bundle and the control UI, so nothing has to be built:
 
 ### 2-1. BepInEx
 
-Unpack [BepInEx 5.4.23.5 win_x64](https://github.com/BepInEx/BepInEx/releases) into the
+Unpack [BepInEx 5.4.23.6 win_x64](https://github.com/BepInEx/BepInEx/releases) into the
 game folder.
 
 ```powershell
 $app = '<VelociDrone>\app'
-Invoke-WebRequest 'https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.5/BepInEx_win_x64_5.4.23.5.zip' -OutFile "$env:TEMP\bepinex.zip"
+Invoke-WebRequest 'https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.6/BepInEx_win_x64_5.4.23.6.zip' -OutFile "$env:TEMP\bepinex.zip"
 Expand-Archive "$env:TEMP\bepinex.zip" -DestinationPath $app -Force
 ```
 
@@ -78,13 +78,12 @@ LogLevel = Fatal, Error, Warning, Message, Info
 UnityLogListening = false
 ```
 
-`UnityLogListening = false` is close to mandatory. Under `-force-d3d12` the game's own
-Auto Exposure throws every frame, and without this the log fills with it. It is harmless
-otherwise.
+`UnityLogListening = false` keeps the game's own messages in `Player.log` only, so an
+exception the game repeats every frame cannot fill this log too.
 
 ### 2-2. The shader AssetBundle
 
-**This can only be baked by Unity 2021.3.45f2 on Windows.** Unity on macOS refuses to run
+**The D3D12 bundle can only be baked by Unity 6000.3.26f1 on Windows.** Unity on macOS refuses to run
 DXC against D3D and emits empty shaders without raising an error.
 
 ```powershell
@@ -117,15 +116,12 @@ Without SSH: `dotnet build src/VDGS/VDGS.csproj -c Release` and copy `VDGS.dll` 
 
 ## 3. Launching
 
-**Always pass `-force-d3d12`.**
-
-```
-velocidrone.exe -force-d3d12
-```
+The game picks Direct3D 12 by itself, so its own launcher, **Fly** and `velocidrone.exe` all
+work. **Fly** also passes `-force-d3d12`, so that the game cannot fall back to DX11.
 
 The compute shader that sorts splats needs Shader Model 6 wave intrinsics
 (`WavePrefixSum` and friends, 41 uses). Those instructions do not exist in DX11, so
-without the flag nothing is drawn at all.
+on DX11 nothing is drawn at all.
 
 `-force-vulkan` **does not work**: VelociDrone itself is not built for Vulkan, so the
 game's own shaders are missing and you get no picture.
@@ -326,9 +322,7 @@ building, baking collision, exporting, publishing.
 - one track may bind several captures
 - binding is **per track, not per scenery**, because many tracks share one scenery
 
-To fly without a capture, start the game without `-force-d3d12` - VelociDrone's own
-launcher does not pass it. The splat shaders bake as unsupported without D3D12, so no
-capture is read at all.
+To fly a bound track without its capture, unbind it, or hide it from **Tweak**.
 
 ---
 
@@ -444,7 +438,7 @@ Directly under `<VelociDrone>\app\`:
 
 | Symptom | Cause and fix |
 |---|---|
-| nothing appears | `-force-d3d12` missing. Check `graphicsDeviceType` in `vdgs-probe.log` |
+| nothing appears | the game is older than December 2026 (start it once from its own launcher), or it runs on DX11. Check `graphicsDeviceType` in `vdgs-probe.log`; no such file means the mod never loaded |
 | `shaders NOT READY` | the bundle is empty, or older than the DLL. Under 1 MB means rebake (§2-2) |
 | `shader.isSupported=false` | same. A D3D12 bundle baked on macOS is always like this |
 | plugin never loads | check you did not launch over SSH (§3). No `BepInEx\config\` means the Chainloader never ran |

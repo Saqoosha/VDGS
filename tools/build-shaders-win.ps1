@@ -8,7 +8,7 @@ $project = Join-Path $vdgs 'VDGSBundler'
 $outDir  = Join-Path $vdgs 'vdgs-bundles'
 $game    = if ($env:VDGS_GAME) { $env:VDGS_GAME } else { Join-Path $homeDir 'Downloads\Velocidrone Windows Launcher\app' }
 
-$editor = Join-Path $homeDir 'UnityEditors\2021.3.45f2\Editor\Unity.exe'
+$editor = Join-Path $homeDir 'UnityEditors\6000.3.26f1\Editor\Unity.exe'
 if (-not (Test-Path $editor)) {
     $found = Get-ChildItem (Join-Path $homeDir 'UnityEditors') -Recurse -Filter 'Unity.exe' -ErrorAction SilentlyContinue |
              Select-Object -First 1

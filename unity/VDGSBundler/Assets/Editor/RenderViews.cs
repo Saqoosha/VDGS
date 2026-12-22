@@ -77,6 +77,7 @@ public static class RenderViews
 
     private static void Render(string sceneDir, string outDir)
     {
+        BenchPipeline.Use();
         Directory.CreateDirectory(outDir);
 
         var data = SplatData.Load(sceneDir, out var error);

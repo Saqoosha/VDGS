@@ -56,6 +56,7 @@ public static class RenderBench
     private static void Bench(string sceneDir, int size, int frames, int warmup,
                               bool inside, int cull, float fov)
     {
+        BenchPipeline.Use();
         GameObject go = null;
         SplatRenderer renderer = null;
         var label = "empty";

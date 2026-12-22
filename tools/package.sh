@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the distributable zip.
 #
-# The shader bundle can only be produced by Unity 2021.3.45f2 on Windows, so it
+# The shader bundle can only be produced by Unity 6000.3.26f1 on Windows, so it
 # is shipped prebuilt - requiring every user to install Unity would be absurd.
 # It is fetched from the Windows box unless one is already staged locally.
 set -euo pipefail

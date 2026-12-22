@@ -18,8 +18,7 @@ else.
 
 **It is the tool that ships the mod, and it asks four clicks of a person.** Fetching
 BepInEx, installing and removing the mod, downloading and installing a capture,
-registering a track in the game's database and binding it, launching with
-`-force-d3d12` — all of it happens here. **One app, Tauri 2 + Rust**, drawing the `web/`
+registering a track in the game's database and binding it, launching the game — all of it happens here. **One app, Tauri 2 + Rust**, drawing the `web/`
 React app (`companion.html`). Same theme, same components, same fonts as the in-game
 control UI, so that it **does not read as a different product**.
 

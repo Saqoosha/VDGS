@@ -16,16 +16,16 @@ VelociDrone に 3D Gaussian Splatting シーンを表示する mod の導入・�
 
 | | |
 |---|---|
-| VelociDrone | Unity 2021.3.45f2 ビルド（1.16 以降で確認） |
-| GPU | **D3D12 対応**（DX11 では動かない。理由は §3） |
-| BepInEx | 5.4.23.5 win_x64 |
+| VelociDrone | 2026 年 12 月のアップデート以降（Unity 6000.3.26f1 ビルド）。それより古い Unity 2021 版ではこの mod は読み込まれない |
+| GPU | Windows は **D3D12 対応**（DX11 では動かない。理由は §3） |
+| BepInEx | 5.4.23.6 |
 
 **mod をビルドするなら：**
 
 | | |
 |---|---|
 | .NET SDK | `src/VDGS` のコンパイル用 |
-| Unity 2021.3.45f2 | シェーダー AssetBundle を焼くため。**Windows 必須** |
+| Unity 6000.3.26f1 | シェーダー AssetBundle を焼くため。D3D12 版は **Windows 必須** |
 | Unity 2022.3.x | 任意。オフラインの `.ply` コンバータ用 |
 
 mod は `.ply` を直接読むので、**変換は必須ではない**。ディスク上のサイズを小さくしたい
@@ -40,9 +40,8 @@ mod は `.ply` を直接読むので、**変換は必須ではない**。ディ�
 持っている**ので、zip を探す必要はない）。配布中のトラックと導入済みのトラックは下の
 1 本の表に並び、`Get` で導入できる。自分のキャプチャから新しいトラックを作るなら
 `Add track`（`.ply` を選ぶ → 名前 → Create）— 名前と紐付けまでそこで完結し、置き位置は
-`Fly` のあと `Tweak` で合わせる（[TRACKS.ja.md](TRACKS.ja.md)）。`Fly` は `-force-d3d12` を
-必ず付けて起動する。
-**BepInEx だけは先に自分で入れる**（2-1）。
+`Fly` のあと `Tweak` で合わせる（[TRACKS.ja.md](TRACKS.ja.md)）。`Fly` がゲームを
+起動する。BepInEx は mod と一緒に取得して入れる。
 
 以下は zip から手で入れる場合。リリースの `vdgs-mod-<version>.zip` は
 DLL・焼き済みシェーダーバンドル・操作 UI の 3 つを入れてあるので、自分でビルドする
@@ -56,11 +55,11 @@ DLL・焼き済みシェーダーバンドル・操作 UI の 3 つを入れて�
 
 ### 2-1. BepInEx
 
-[BepInEx 5.4.23.5 win_x64](https://github.com/BepInEx/BepInEx/releases) をゲームフォルダに展開する。
+[BepInEx 5.4.23.6 win_x64](https://github.com/BepInEx/BepInEx/releases) をゲームフォルダに展開する。
 
 ```powershell
 $app = '<VelociDrone>\app'
-Invoke-WebRequest 'https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.5/BepInEx_win_x64_5.4.23.5.zip' -OutFile "$env:TEMP\bepinex.zip"
+Invoke-WebRequest 'https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.6/BepInEx_win_x64_5.4.23.6.zip' -OutFile "$env:TEMP\bepinex.zip"
 Expand-Archive "$env:TEMP\bepinex.zip" -DestinationPath $app -Force
 ```
 
@@ -77,12 +76,12 @@ LogLevel = Fatal, Error, Warning, Message, Info
 UnityLogListening = false
 ```
 
-`UnityLogListening = false` は必須に近い。`-force-d3d12` で起動するとゲーム側の
-Auto Exposure が毎フレーム例外を投げ、これを切らないとログが埋まる（実害は無い）。
+`UnityLogListening = false` は、ゲーム自身のメッセージを `Player.log` だけに残す設定。ゲームが
+毎フレーム例外を投げたときに、こちらのログまで埋まらない。
 
 ### 2-2. シェーダー AssetBundle
 
-**Windows の Unity 2021.3.45f2 でしか焼けない。** macOS の Unity は D3D 向けの DXC
+**D3D12 版は Windows の Unity 6000.3.26f1 でしか焼けない。** macOS の Unity は D3D 向けの DXC
 コンパイルを拒否し、エラーを出さずに空のシェーダーを吐く。
 
 ```powershell
@@ -114,15 +113,12 @@ SSH を使わない場合は `dotnet build src/VDGS/VDGS.csproj -c Release` し�
 
 ## 3. 起動
 
-**必ず `-force-d3d12` を付ける。**
-
-```
-velocidrone.exe -force-d3d12
-```
+ゲームは自分で Direct3D 12 を選ぶので、公式ランチャー、`Fly`、`velocidrone.exe` のどれから
+起動してもよい。`Fly` は DX11 に落ちないように `-force-d3d12` も付ける。
 
 splat のソートに使う compute shader が Shader Model 6 の wave intrinsics
 （`WavePrefixSum` など 41 箇所）を要求する。DX11 には存在しない命令なので、
-素で起動すると splat は一切描画されない。
+DX11 では splat は一切描画されない。
 
 `-force-vulkan` は**使えない**。VelociDrone 自身が Vulkan 向けにビルドされておらず、
 ゲームのシェーダーが無くて画面が出ない。
@@ -312,9 +308,7 @@ UI では `solid` がドローンを止める。`show wire` / `show solid` が�
 - シーナリー（Empty Scene Day など）単位ではなく**トラック単位**。同じシーナリー上に
   何本もトラックが載るため
 
-キャプチャ抜きで飛びたいときは `-force-d3d12` を付けずに起動する。VelociDrone 自身の
-ランチャーは付けない。D3D12 でないと splat シェーダーが unsupported になるので、キャプチャは
-読み込まれもしない。
+紐付けたトラックをキャプチャ抜きで飛びたいときは、紐付けを外すか `Tweak` から隠す。
 
 ---
 
@@ -429,7 +423,7 @@ mod のハンドラに渡す前に `411 Length Required` で弾く。`curl -X PO
 
 | 症状 | 原因と対処 |
 |---|---|
-| 何も表示されない | `-force-d3d12` を付け忘れ。`vdgs-probe.log` の `graphicsDeviceType` を確認 |
+| 何も表示されない | ゲームが 2026 年 12 月より古い（付属のランチャーから一度起動して更新する）か、DX11 で動いている。`vdgs-probe.log` の `graphicsDeviceType` を確認。ファイルが無ければ mod が読み込まれていない |
 | `shaders NOT READY` | バンドルが空か、DLL より古い。サイズが 1MB 未満なら焼き直し（§2-2） |
 | `shader.isSupported=false` | 同上。macOS で焼いた D3D12 バンドルは必ずこうなる |
 | プラグインが読まれない | SSH から起動していないか確認（§3）。`BepInEx\config\` が生成されていなければ Chainloader に到達していない |

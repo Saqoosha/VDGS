@@ -9,7 +9,7 @@ using UnityEngine.Rendering;
 /// load at runtime. Only shaders go in here - splat data is raw binary read straight
 /// off disk, and the C# lives in the BepInEx plugin, so neither belongs in a bundle.
 ///
-/// Must be built with the same Unity version as the game (2021.3.45f2) or the
+/// Must be built with the same Unity version as the game (6000.3.26f1) or the
 /// serialized shader format will not load.
 /// </summary>
 public static class BuildBundles

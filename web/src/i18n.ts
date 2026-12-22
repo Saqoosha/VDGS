@@ -26,7 +26,7 @@ export const how = {
     step1b: '. Windows will warn about an unrecognised app: press ',
     step1c: ', then ',
     step1d: '.',
-    // The download is a .dmg, not a zip, and Metal needs no -force-d3d12 flag.
+    // The download is a .dmg, not a zip.
     macStep1a: 'Open the .dmg, drag ',
     macStep1b: ' to ',
     macStep1c: ', then open it.',
@@ -44,37 +44,31 @@ export const how = {
     download: 'Download the companion',
     windows: 'Windows',
     macos: 'macOS',
-    // Named per platform because the Windows flag does not exist on the Mac, and a
-    // reader who goes looking for it finds nothing and assumes something is missing.
-    d3d12:
-      'on windows the game must be started with -force-d3d12, which the companion always ' +
-      'does; without it the scans do not draw at all, and nothing says why. on macos it ' +
-      'renders through metal and needs no flag.',
-    // Worth its own line rather than a footnote: with it on, everything reports success
-    // and the sky is empty, which reads as "the mod did not install".
+    // The one requirement a reader can fail without noticing: the companion starts the
+    // game itself, so a game that was never updated stays old.
+    needsUpdate:
+      'needs the december 2026 velocidrone update (unity 6) or later. start the game once ' +
+      'from its own launcher to get it. on windows it draws through direct3d 12, on macos ' +
+      'through metal; no launch flag is needed.',
     trueLensA: 'turn ',
-    trueLensB: ' off in the game. with it on the scans are drawn and never reach the ' +
-      'screen - the game renders through five extra cameras, and nothing says why the ' +
-      'sky is empty.',
-    // Companion Setup, above Fly: a website note is useless because the finger is already
-    // on the button that starts a session that will look empty.
-    // The symptom first: it is what the reader is about to see, and it is what makes
-    // them believe the rest. The setting's name is what they go and change.
-    setupTrueLensHead: 'your scans will not appear',
+    trueLensB: ' off in the game if it feels slow. with it on the scan is drawn once for ' +
+      'every extra camera, several times a frame.',
+    // Companion Setup, above Fly. The symptom first: it is what makes them believe the
+    // rest. The setting's name is what they go and change.
+    setupTrueLensHead: 'your scans will be slow',
     setupTrueLensA: 'Turn ',
     setupTrueLensB:
-      " off in VelociDrone's settings. With it on the scans are drawn every frame and " +
-      'never reach the screen, and nothing in the game says why.',
+      " off in VelociDrone's settings if the frame rate drops. With it on the scan is " +
+      'drawn several times a frame.',
     // The mod ships inside this app, so a newer app is also the only way a newer mod -
     // and whatever a new capture needs from it - reaches this machine.
     setupAppUpdateHead: 'a newer version of this app is out',
     setupAppUpdateBody: 'The mod ships inside it: new scans may need it to show everything. ' +
       'Download it, open it, then press the mod button above.',
     setupAppUpdateButton: 'Download',
-    loaderA: 'the loader is BepInEx 5.4.23.5 - ',
+    loaderA: 'the loader is the official BepInEx 5.4.23.6 - ',
     loaderMid: ' on windows, ',
-    loaderB: ' on macos, patched so its preloader survives on apple silicon. either way ' +
-      'it is fetched from its own release and checked against a pinned digest.',
+    loaderB: ' on macos. it is fetched from its own release and checked against a pinned digest.',
   },
   ja: {
     label: '使い方',
@@ -95,24 +89,22 @@ export const how = {
     download: 'companion をダウンロード',
     windows: 'Windows',
     macos: 'macOS',
-    d3d12:
-      'Windows ではゲームを -force-d3d12 で起動する必要がある。companion は必ずそうする。' +
-      '付けないとスキャンは一切描かれず、理由も表示されない。macOS は Metal で描くのでフラグは要らない。',
+    needsUpdate:
+      '2026 年 12 月の VelociDrone のアップデート（Unity 6）以降が必要。ゲーム付属のランチャーから一度起動すると更新される。' +
+      'Windows は Direct3D 12、macOS は Metal で描く。起動フラグは要らない。',
     trueLensA: 'ゲーム側の ',
-    trueLensB: ' は切る。on のままだとスキャンは描画されているのに画面に出ない。' +
-      'カメラが 5 つ増えて合成の経路が変わるためで、理由は何も表示されない。',
-    setupTrueLensHead: 'スキャンは表示されない',
+    trueLensB: ' は、重いと感じたら切る。on の間は増えたカメラの数だけ、1 フレームに何度もスキャンを描く。',
+    setupTrueLensHead: 'スキャンの描画が重くなる',
     setupTrueLensA: 'VelociDrone の設定で ',
     setupTrueLensB:
-      ' を切ること。on のままだとスキャンは毎フレーム描画されているのに画面に届かず、' +
-      'ゲームは理由を何も表示しない。',
+      ' が on になっている。1 フレームに何度もスキャンを描くので、フレームレートが落ちるなら切る。',
     setupAppUpdateHead: 'このアプリの新しい版が出ている',
     setupAppUpdateBody: 'mod はアプリの中に入っていて、新しいスキャンはそれが無いと全部は表示されないことがある。' +
       'ダウンロードして開き直し、上の mod のボタンを押す。',
     setupAppUpdateButton: 'ダウンロード',
-    loaderA: 'ローダーは BepInEx 5.4.23.5。Windows は ',
+    loaderA: 'ローダーは公式の BepInEx 5.4.23.6。Windows は ',
     loaderMid: '、macOS は ',
-    loaderB: '（preloader を Apple Silicon で動くように直したもの）。どちらも本家のリリースから取得し、固定した digest と照合する。',
+    loaderB: '。本家のリリースから取得し、固定した digest と照合する。',
   },
 } as const satisfies Record<Lang, Record<string, string>>
 

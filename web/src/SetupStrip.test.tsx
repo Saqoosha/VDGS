@@ -103,8 +103,8 @@ describe('the setup strip', () => {
     expect(screen.getByText('True Lens').closest('[lang]')?.getAttribute('lang')).toBe('en')
     // The symptom leads: it is what makes someone read the rest, so it is asserted
     // rather than left to whatever wording the sentence happens to carry.
-    expect(screen.getByText(/scans will not appear/i)).toBeInTheDocument()
-    expect(screen.getByText(/never reach the screen/i)).toBeInTheDocument()
+    expect(screen.getByText(/scans will be slow/i)).toBeInTheDocument()
+    expect(screen.getByText(/several times a frame/i)).toBeInTheDocument()
   })
 
   it('offers the newer app only when the host says there is one, and asks the host to open it', () => {

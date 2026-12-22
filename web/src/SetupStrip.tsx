@@ -84,9 +84,6 @@ export function SetupStrip({ state }: { state: SetupState | null }) {
         <Progress what={state.busy} percent={state.busyPercent} />
       ) : null}
 
-      {/* Not on the website: with True Lens on every capture is drawn and none of it
-          reaches the screen, every log says success, and the sky is empty - a note
-          elsewhere is useless because the finger is already here. null/false must not warn. */}
       {/* The mod travels inside this app, so an app nobody updates keeps installing the
           old mod - on 2026-09-23 the R6 sky needed a new companion and the old one could
           not say so. Shown only for a release strictly newer than this one. */}
@@ -104,6 +101,8 @@ export function SetupStrip({ state }: { state: SetupState | null }) {
         </div>
       ) : null}
 
+      {/* With True Lens on the capture is drawn once per extra camera, so it is slow.
+          null/false must not warn. */}
       {state?.trueLens === true ? (
         // Loud on purpose. At the size of the other notes it sat in a column of small
         // grey monospace and read as one more caption, which is the same as not being

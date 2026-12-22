@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace VDGS
 {
@@ -21,11 +22,15 @@ namespace VDGS
 
         private readonly Dictionary<SplatRenderer, MaterialPropertyBlock> m_Splats =
             new Dictionary<SplatRenderer, MaterialPropertyBlock>();
-        private readonly HashSet<Camera> m_CameraCommandBuffersDone = new HashSet<Camera>();
         private readonly List<KeyValuePair<SplatRenderer, MaterialPropertyBlock>> m_ActiveSplats =
             new List<KeyValuePair<SplatRenderer, MaterialPropertyBlock>>();
 
-        private CommandBuffer m_CommandBuffer;
+        private readonly SplatPass m_Pass;
+
+        private SplatRenderSystem()
+        {
+            m_Pass = new SplatPass(Record);
+        }
 
         /// <summary>Set to restrict rendering to one camera; null renders to every camera.</summary>
         internal static Func<Camera, bool> CameraFilter;
@@ -33,7 +38,7 @@ namespace VDGS
         internal void RegisterSplat(SplatRenderer r)
         {
             if (m_Splats.Count == 0)
-                Camera.onPreCull += OnPreCullCamera;
+                RenderPipelineManager.beginCameraRendering += OnBeginCamera;
             m_Splats[r] = new MaterialPropertyBlock();
         }
 
@@ -45,20 +50,8 @@ namespace VDGS
             if (m_Splats.Count != 0)
                 return;
 
-            if (m_CommandBuffer != null)
-            {
-                foreach (var cam in m_CameraCommandBuffersDone)
-                    if (cam != null)
-                        cam.RemoveCommandBuffer(CameraEvent.BeforeForwardAlpha, m_CommandBuffer);
-            }
-            m_CameraCommandBuffersDone.Clear();
             m_ActiveSplats.Clear();
-            if (m_CommandBuffer != null)
-            {
-                m_CommandBuffer.Dispose();
-                m_CommandBuffer = null;
-            }
-            Camera.onPreCull -= OnPreCullCamera;
+            RenderPipelineManager.beginCameraRendering -= OnBeginCamera;
         }
 
         private bool GatherSplatsForCamera(Camera cam)
@@ -91,7 +84,7 @@ namespace VDGS
             return true;
         }
 
-        private Material SortAndRenderSplats(Camera cam, CommandBuffer cmb)
+        private Material SortAndRenderSplats(Camera cam, CommandBuffer cmb, int width, int height)
         {
             Material matComposite = null;
             bool drawn = false;
@@ -128,7 +121,9 @@ namespace VDGS
                 mpb.SetInt(Props.DisplayIndex, 0);
                 mpb.SetInt(Props.DisplayChunks, 0);
 
-                gs.CalcViewData(cmb, cam);
+                var screen = new Vector4(width, height, 0, 0);
+                mpb.SetVector(Props.VecScreenParams, screen);
+                gs.CalcViewData(cmb, cam, screen);
 
                 // Indirect, so the instance count comes from the GPU-side cull rather
                 // than from the CPU guessing how much of the scene is on screen. In
@@ -152,56 +147,46 @@ namespace VDGS
             return matComposite;
         }
 
-        private void OnPreCullCamera(Camera cam)
+        private void OnBeginCamera(ScriptableRenderContext context, Camera cam)
         {
+            if (cam.cameraType == CameraType.Preview)
+                return;
+            // True Lens leaves the flight camera drawing nothing but the warped faces.
+            if (cam.cullingMask == 0 && !EvalCam.EmptiedCamera)
+                return;
             if (!GatherSplatsForCamera(cam))
                 return;
+            var data = cam.GetUniversalAdditionalCameraData();
+            if (data == null || data.renderType == CameraRenderType.Overlay || data.scriptableRenderer == null)
+                return;
+            data.scriptableRenderer.EnqueuePass(m_Pass);
+        }
 
-            if (m_CommandBuffer == null)
-                m_CommandBuffer = new CommandBuffer { name = "VDGS RenderGaussianSplats" };
-            if (cam != null && !m_CameraCommandBuffersDone.Contains(cam))
-            {
-                cam.AddCommandBuffer(CameraEvent.BeforeForwardAlpha, m_CommandBuffer);
-                m_CameraCommandBuffersDone.Add(cam);
-            }
-            m_CommandBuffer.Clear();
+        /// <summary>Runs inside the URP pass. The size is the target's, not the screen's.</summary>
+        private void Record(CommandBuffer cmb, Camera cam, RenderTargetIdentifier target, int width, int height)
+        {
+            // Other cameras may have been gathered since this one was enqueued.
+            if (cam == null || !GatherSplatsForCamera(cam))
+                return;
 
-            // Explicit size rather than upstream's (-1, -1): the camera-relative size is what
-            // the offline RenderCompare harness needed to get the RT bound at all. In the
-            // game the size was fine and the depth attachment was the problem - see below.
-            m_CommandBuffer.GetTemporaryRT(Props.GaussianSplatRT, cam.pixelWidth, cam.pixelHeight,
+            cmb.GetTemporaryRT(Props.GaussianSplatRT, width, height,
                 0, FilterMode.Point, SplatRenderer.FastColour
                     ? GraphicsFormat.R8G8B8A8_UNorm : GraphicsFormat.R16G16B16A16_SFloat);
-            // The splat pass's own depth, holding only the saturated marks.
-            m_CommandBuffer.GetTemporaryRT(Props.SplatSaturatedDepth, cam.pixelWidth, cam.pixelHeight,
+            // The splat pass's own depth, holding only the saturated marks. Occlusion by the
+            // scene is done in the splat fragment shader against _CameraDepthTexture.
+            cmb.GetTemporaryRT(Props.SplatSaturatedDepth, width, height,
                 16, FilterMode.Point, RenderTextureFormat.Depth);
-            // Never the camera's depth here. Upstream binds it
-            // (SetRenderTarget(rt, BuiltinRenderTextureType.CurrentActive)); on the game's
-            // HDR + PostProcessing cameras under D3D12 that pair silently invalidates the
-            // whole bind - the splats draw straight into the camera target, the composite
-            // reads an empty RT and passes through, and every dim splat gets the linear
-            // pipeline's sRGB lift (the grey-green veil over dark sky that SuperSplat never
-            // shows). Proven in-game with a three-way probe composite: red (RT empty) with
-            // the depth bind, green (RT live) without it. Scene-depth occlusion is done in
-            // the splat fragment shader against _CameraDepthTexture instead, so the
-            // camera is asked for a depth texture below.
-            m_CommandBuffer.SetRenderTarget(new RenderTargetIdentifier(Props.GaussianSplatRT),
+            cmb.SetRenderTarget(new RenderTargetIdentifier(Props.GaussianSplatRT),
                 new RenderTargetIdentifier(Props.SplatSaturatedDepth));
-            m_CommandBuffer.ClearRenderTarget(true, true, new Color(0, 0, 0, 0), 1f);
-            cam.depthTextureMode |= DepthTextureMode.Depth;
+            cmb.ClearRenderTarget(true, true, new Color(0, 0, 0, 0), 1f);
 
-            // Only used to detect whether we render into the backbuffer; BiRP-only trick.
-            m_CommandBuffer.SetGlobalTexture(Props.CameraTargetTexture, BuiltinRenderTextureType.CameraTarget);
+            var matComposite = SortAndRenderSplats(cam, cmb, width, height);
 
-            var matComposite = SortAndRenderSplats(cam, m_CommandBuffer);
-
+            cmb.SetRenderTarget(target);
             if (matComposite != null)
-            {
-                m_CommandBuffer.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
-                m_CommandBuffer.DrawProcedural(Matrix4x4.identity, matComposite, 0, MeshTopology.Triangles, 3, 1);
-            }
-            m_CommandBuffer.ReleaseTemporaryRT(Props.GaussianSplatRT);
-            m_CommandBuffer.ReleaseTemporaryRT(Props.SplatSaturatedDepth);
+                cmb.DrawProcedural(Matrix4x4.identity, matComposite, 0, MeshTopology.Triangles, 3, 1);
+            cmb.ReleaseTemporaryRT(Props.GaussianSplatRT);
+            cmb.ReleaseTemporaryRT(Props.SplatSaturatedDepth);
         }
     }
 
@@ -259,7 +244,9 @@ namespace VDGS
         internal static readonly int MatrixWorldToObject = Shader.PropertyToID("_MatrixWorldToObject");
         internal static readonly int VecScreenParams = Shader.PropertyToID("_VecScreenParams");
         internal static readonly int VecWorldSpaceCameraPos = Shader.PropertyToID("_VecWorldSpaceCameraPos");
-        internal static readonly int CameraTargetTexture = Shader.PropertyToID("_CameraTargetTexture");
+        internal static readonly int CameraDepthTexture = Shader.PropertyToID("_CameraDepthTexture");
+        internal static readonly int MatrixVP = Shader.PropertyToID("_MatrixVP");
+        internal static readonly int MatrixP = Shader.PropertyToID("_MatrixP");
         internal static readonly int SplatCutoutsCount = Shader.PropertyToID("_SplatCutoutsCount");
         internal static readonly int SplatCutouts = Shader.PropertyToID("_SplatCutouts");
     }
@@ -497,8 +484,6 @@ namespace VDGS
             m_GpuSHData = RawBuffer(m_Data.ShData, "VDGS SHData");
 
             SplatData.CalcTextureSize(m_SplatCount, out int texWidth, out int texHeight);
-            // Unity 2021.3 has no DontInitializePixels/DontUploadUponCreate creation flags
-            // and no GraphicsFormat Texture2D overload, so go through TextureFormat.
             var tex = new Texture2D(texWidth, texHeight, ColorFormatToTexture(m_Data.ColorFmt), false)
             { name = "VDGS ColorData" };
             tex.SetPixelData(m_Data.ColorData, 0);
@@ -784,7 +769,7 @@ namespace VDGS
             mat.SetInt(Props.SplatChunkCount, m_GpuChunksValid ? m_GpuChunks.count : 0);
         }
 
-        internal void CalcViewData(CommandBuffer cmb, Camera cam)
+        internal void CalcViewData(CommandBuffer cmb, Camera cam, Vector4 screenPar)
         {
             if (cam.cameraType == CameraType.Preview)
                 return;
@@ -793,7 +778,7 @@ namespace VDGS
             var matView = cam.worldToCameraMatrix;
             var matO2W = tr.localToWorldMatrix;
             var matW2O = tr.worldToLocalMatrix;
-            var screenPar = new Vector4(cam.pixelWidth, cam.pixelHeight, 0, 0);
+            var matProj = GL.GetGPUProjectionMatrix(cam.projectionMatrix, true);
             Vector4 camPos = cam.transform.position;
 
             var cs = ShaderBundle.SplatUtilities;
@@ -813,6 +798,8 @@ namespace VDGS
                 SetCullParams(cmb, cs, kView, cam, matO2W);
 
             cmb.SetComputeMatrixParam(cs, Props.MatrixMV, matView * matO2W);
+            cmb.SetComputeMatrixParam(cs, Props.MatrixVP, matProj * matView);
+            cmb.SetComputeMatrixParam(cs, Props.MatrixP, matProj);
             cmb.SetComputeMatrixParam(cs, Props.MatrixObjectToWorld, matO2W);
             cmb.SetComputeMatrixParam(cs, Props.MatrixWorldToObject, matW2O);
             cmb.SetComputeVectorParam(cs, Props.VecScreenParams, screenPar);

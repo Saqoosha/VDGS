@@ -70,8 +70,7 @@ for d in "$GAME"/vdgs/*/; do
   [ -f "$d/meta.json" ] && cp "$d/meta.json" "$OUT/$name.meta.json"
   [ -f "$d/placement.json" ] && cp "$d/placement.json" "$OUT/$name.placement.json"
 done
-# The game's own log. Under -force-d3d12 on Windows this reaches tens of megabytes; on
-# Metal it stays small, but trim anyway so a long session cannot make the zip unsendable.
+# The game's own log, trimmed so a long session cannot make the zip unsendable.
 PL="$HOME/Library/Logs/velocidrone/velocidrone/Player.log"
 [ -f "$PL" ] && tail -c 400000 "$PL" > "$OUT/Player.log"
 

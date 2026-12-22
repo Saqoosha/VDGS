@@ -24,6 +24,7 @@ StructuredBuffer<uint> _OrderBuffer;
 // First splat of each draw batch. SV_InstanceID starts at 0 in every draw.
 StructuredBuffer<uint> _SplatDrawStarts;
 int _SplatDrawBatch;
+float4 _VecScreenParams;    // size of the target; URP may render at another scale than the screen
 
 // Scene depth for manual occlusion. The splat pass renders into its own RT and depth:
 // binding the camera depth buffer as a depth attachment (SetRenderTarget with
@@ -87,7 +88,7 @@ v2f vert (uint vtxID : SV_VertexID, uint instID : SV_InstanceID)
 
 		o.pos = quadPos;
 
-		float2 deltaScreenPos = (quadPos.x * view.axis1 + quadPos.y * view.axis2) * 2 / _ScreenParams.xy;
+		float2 deltaScreenPos = (quadPos.x * view.axis1 + quadPos.y * view.axis2) * 2 / _VecScreenParams.xy;
 		o.vertex = centerClipPos;
 		o.vertex.xy += deltaScreenPos * centerClipPos.w;
 		// Keep every splat inside the clip volume in depth, as PlayCanvas does: the game
@@ -115,7 +116,6 @@ v2f vert (uint vtxID : SV_VertexID, uint instID : SV_InstanceID)
 			}
 		}
 	}
-	FlipProjectionIfBackbuffer(o.vertex);
     return o;
 }
 
@@ -126,7 +126,7 @@ half4 frag (v2f i) : SV_Target
 	// pixel coordinates map straight onto the depth texture.
 	if (_SplatDepthClip != 0)
 	{
-		float2 depthUV = i.vertex.xy / _ScreenParams.xy;
+		float2 depthUV = i.vertex.xy / _VecScreenParams.xy;
 		float rawDepth = SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, depthUV);
 		#if UNITY_REVERSED_Z
 		bool sceneEmpty = rawDepth <= 0;

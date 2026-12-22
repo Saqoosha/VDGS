@@ -7,7 +7,7 @@
 #   vdgs-scene-<name>.zip  one capture: converted splats, collision, placement. The
 #                          capture's own licence travels inside it.
 #
-# The shader bundle can only be baked by Unity 2021.3.45f2 on Windows, so this reuses the
+# The shader bundle can only be baked by Unity 6000.3.26f1 on Windows, so this reuses the
 # one already deployed to the game box rather than trying to bake here.
 #
 #   bash tools/make-release.sh                       # mod only
@@ -110,8 +110,8 @@ Copy the two folders in here over your VelociDrone app folder, so that you end u
     <VelociDrone>/app/vdgs/vdgs-shaders
     <VelociDrone>/app/vdgs/ui/
 
-BepInEx 5.4.23.5 (win_x64) has to be installed first, and the game has to be started
-with -force-d3d12. Full instructions: docs/USAGE.md in the repository.
+BepInEx 5.4.23.6 (win_x64) has to be installed first. VelociDrone must be the Unity 6
+version (December 2026 or later). Full instructions: docs/USAGE.md in the repository.
 
 While the game is running, the mod is driven from a browser at http://localhost:8777/
 - that page is the vdgs/ui folder above. It is also reachable from another machine on

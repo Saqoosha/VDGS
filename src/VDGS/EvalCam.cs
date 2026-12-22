@@ -52,10 +52,13 @@ namespace VDGS
         private static string s_RecOut;
         private static int s_RecIdx;
 
+        /// <summary>True while the black mode has emptied the camera's culling mask.</summary>
+        internal static bool EmptiedCamera => s_Active && s_Black;
+
         internal static void Init(string gameRoot)
         {
             s_Path = Path.Combine(gameRoot, "vdgs", "evalcam.json");
-            Camera.onPreCull += Apply;
+            UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering += (_, cam) => Apply(cam);
         }
 
         /// <summary>Call once per frame; re-reads the file when it appears or changes.</summary>
@@ -218,8 +221,8 @@ namespace VDGS
                 // from the horizon - which reads exactly like the "fog" being hunted. A web
                 // viewer has no post stack at all, so it has to come off for the two images
                 // to be comparable.
-                var layer = cam.GetComponent<UnityEngine.Rendering.PostProcessing.PostProcessLayer>();
-                if (layer != null && layer.enabled) layer.enabled = false;
+                var data = cam.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+                if (data != null) data.renderPostProcessing = false;
             }
         }
     }
