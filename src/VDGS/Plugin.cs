@@ -572,7 +572,7 @@ namespace VDGS
         private GUIStyle m_LoadStyle;
 
         // The game has no HUD of ours, and a load used to freeze the frame with no word
-        // about why. One line, top left, only while something loads.
+        // about why. One line, top centre, only while something loads.
         private void OnGUI()
         {
             string line = null;
@@ -587,16 +587,21 @@ namespace VDGS
 
             if (m_LoadStyle == null)
             {
-                m_LoadStyle = new GUIStyle(GUI.skin.box)
+                m_LoadStyle = new GUIStyle(GUI.skin.label)
                 {
                     fontSize = Mathf.Max(14, Screen.height / 50),
+                    wordWrap = false,
                     padding = new RectOffset(12, 12, 8, 8),
                 };
                 m_LoadStyle.normal.textColor = Color.white;
             }
             var content = new GUIContent(line);
             var size = m_LoadStyle.CalcSize(content);
-            GUI.Box(new Rect(16, 16, size.x, size.y), content, m_LoadStyle);
+            // Centred under the lap timer: the game's own labels fill the top corners.
+            var rect = new Rect((Screen.width - size.x) / 2f, Screen.height * 0.1f, size.x, size.y);
+            GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f,
+                            new Color(0f, 0f, 0f, 0.6f), 0f, 0f);
+            GUI.Label(rect, content, m_LoadStyle);
         }
 
         /// <summary>
