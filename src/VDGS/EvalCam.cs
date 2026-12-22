@@ -198,16 +198,14 @@ namespace VDGS
             return new Vector3((float)t[0], (float)t[1], (float)t[2]);
         }
 
-        private struct Saved { public CameraClearFlags Clear; public Color Back; public int Mask; public bool Post; }
+        private struct Saved { public int Mask; public bool Post; }
         private static readonly Dictionary<Camera, Saved> s_Saved = new Dictionary<Camera, Saved>();
 
-        /// <summary>Undoes black mode: a camera left with an empty mask gets no splat pass.</summary>
+        /// <summary>A camera left with an empty mask gets no splat pass. The clear colour is WorldBlackout's to restore.</summary>
         private static void Restore(Camera cam)
         {
             if (!s_Saved.TryGetValue(cam, out var was)) return;
             s_Saved.Remove(cam);
-            cam.clearFlags = was.Clear;
-            cam.backgroundColor = was.Back;
             cam.cullingMask = was.Mask;
             var data = cam.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
             if (data != null) data.renderPostProcessing = was.Post;
@@ -230,8 +228,7 @@ namespace VDGS
             {
                 var data = cam.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
                 if (!s_Saved.ContainsKey(cam))
-                    s_Saved[cam] = new Saved { Clear = cam.clearFlags, Back = cam.backgroundColor,
-                                               Mask = cam.cullingMask, Post = data != null && data.renderPostProcessing };
+                    s_Saved[cam] = new Saved { Mask = cam.cullingMask, Post = data != null && data.renderPostProcessing };
                 cam.clearFlags = CameraClearFlags.SolidColor;
                 cam.backgroundColor = Color.black;
                 cam.cullingMask = 0;

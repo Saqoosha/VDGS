@@ -61,4 +61,5 @@ if (Test-Path $bundle) {
 } else {
     Write-Output "BUNDLE NOT PRODUCED at $bundle"
     if (Test-Path $outDir) { Get-ChildItem $outDir | Select-Object -ExpandProperty Name }
+    exit 1
 }
