@@ -59,7 +59,7 @@ def read_cameras_bin(p):
         for _ in range(n):
             cid, model, w, h = struct.unpack('<iiQQ', f.read(24))
             # param counts by COLMAP model id
-            npar = {0: 3, 1: 4, 2: 4, 3: 5, 4: 8, 5: 12, 6: 8, 7: 5, 8: 4, 9: 5, 10: 8, 11: 12}[model]
+            npar = {0: 3, 1: 4, 2: 4, 3: 5, 4: 8, 5: 8, 6: 12, 7: 5, 8: 4, 9: 5, 10: 12, 11: 16}[model]   # COLMAP models.h: OPENCV_FISHEYE 8, FULL_OPENCV 12
             par = struct.unpack('<' + 'd' * npar, f.read(8 * npar))
             out[cid] = (model, w, h, par)
     return out
@@ -168,7 +168,7 @@ def main():
             mk = np.asarray(Image.open(mpath).convert("L").resize((im.shape[1], im.shape[0])))
         h, w = im.shape[:2]
         sx, sy = w / cw, h / ch
-        if model in (1, 4):      # PINHOLE, OPENCV
+        if model in (1, 4, 5):   # PINHOLE, OPENCV, OPENCV_FISHEYE
             fx, fy, cx, cy = par[0] * sx, par[1] * sy, par[2] * sx, par[3] * sy
         else:                     # SIMPLE_PINHOLE / SIMPLE_RADIAL
             fx = fy = par[0] * sx
@@ -185,9 +185,19 @@ def main():
         if ys.size == 0:
             continue
         ys, xs = ys * a.step, xs * a.step
-        # camera ray (COLMAP: +x right, +y down, +z forward), distortion ignored: the
-        # sky is smooth and k1 is -0.002, so the error is under a pixel.
-        d = np.stack([(xs - cx) / fx, (ys - cy) / fy, np.ones_like(xs, float)], 1)
+        # camera ray (COLMAP: +x right, +y down, +z forward); a pinhole's distortion ignored: the
+        # sky is smooth and k1 is -0.002, so the error is under a pixel. A fisheye's is not small.
+        if model == 5:            # OPENCV_FISHEYE (a 360 camera's lens, past 90 degrees): the angle off the
+            # axis from the distorted radius, theta_d = theta (1 + k1 theta^2 + ... + k4 theta^8), by Newton
+            mx, my = (xs - cx) / fx, (ys - cy) / fy; rd = np.hypot(mx, my); k = par[4:8]; th = rd.copy()
+            for _ in range(8):
+                t2 = th * th; f = th * (1 + t2 * (k[0] + t2 * (k[1] + t2 * (k[2] + t2 * k[3])))) - rd
+                df = 1 + t2 * (3 * k[0] + t2 * (5 * k[1] + t2 * (7 * k[2] + t2 * 9 * k[3])))
+                th = th - f / df
+            s_ = np.where(rd > 1e-9, np.sin(th) / np.maximum(rd, 1e-9), 1.0)
+            d = np.stack([mx * s_, my * s_, np.cos(th)], 1)
+        else:
+            d = np.stack([(xs - cx) / fx, (ys - cy) / fy, np.ones_like(xs, float)], 1)
         d /= np.linalg.norm(d, axis=1, keepdims=True)
         R = rot_from_quat(q)          # world -> camera
         dw = (d @ R) @ F.T            # camera -> model world -> the ply's frame
