@@ -17,8 +17,7 @@ import type { CollisionView, Scene, Status, UpAxis } from '../types'
 
 const UP_AXES: UpAxis[] = ['+x', '-x', '+y', '-y', '+z', '-z']
 
-// Mirror reloads the whole capture; the longest measured load is 13-14s. Past this bound
-// the control gives up waiting instead of spinning forever.
+// How long to wait for the plugin to report the flip; the reload itself shows as `loading`.
 const MIRROR_TIMEOUT_MS = 20_000
 
 /**
@@ -179,13 +178,13 @@ function ShownBlock({
   // is *the* answer is what keeps this from flapping while several polls land during one
   // multi-second respawn.
   useEffect(() => {
-    if (mirrorWant.current !== null && scene.mirror === mirrorWant.current && !scene.loading) {
+    if (mirrorWant.current !== null && scene.mirror === mirrorWant.current) {
       mirrorWant.current = null
       clearMirrorTimer()
       setMirrorPending(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scene.mirror, scene.loading])
+  }, [scene.mirror])
 
   // A different capture can become `shown` (the Show button on another row) while a
   // mirror toggle on this one is still in flight - ShownBlock has no `key`, so it is
@@ -417,10 +416,10 @@ function ShownBlock({
             <StampCheck
               label="mirror"
               checked={scene.mirror}
-              disabled={mirrorPending}
+              disabled={mirrorPending || scene.loading}
               onChange={(on) => toggleMirror(on)}
             />
-            {mirrorPending ? (
+            {mirrorPending || scene.loading ? (
               // Mirror reparses the whole .ply, so the click otherwise produces nothing
               // at all until the respawn finishes several seconds later - this is the
               // difference between "working" and "dead". Disabling the checkbox too:
@@ -431,7 +430,7 @@ function ShownBlock({
                 role="status"
               >
                 <span className="mr-1 animate-pulse">◐</span>
-                respawning to flip it
+                {mirrorPending ? 'respawning to flip it' : 'loading'}
               </p>
             ) : null}
           </div>
