@@ -137,8 +137,7 @@ pub fn build(i: Inputs) -> SetupState {
         if game::is_old_engine(app) {
             missing.push("the VelociDrone update (run its launcher)".into());
         }
-        // The pinned loader, not merely one: an older BepInEx is present on disk but cannot
-        // hook the current engine.
+        // macOS: the pinned version. Windows: any BepInEx, older ones work there.
         if !bepinex::is_ours(&root) {
             missing.push("BepInEx".into());
         }
@@ -393,6 +392,32 @@ mod tests {
             assert!(url.ends_with(":8777/"), "{url}");
             assert!(!url.contains("127.0.0.1"), "{url}");
         }
+    }
+
+    #[test]
+    fn build_asks_for_the_game_update_first() {
+        let root = tmp();
+        let app = fixture_game(&root);
+        #[cfg(target_os = "macos")]
+        let managed = app.join("Contents/Resources/Data/Managed");
+        #[cfg(windows)]
+        let managed = app.join("velocidrone_Data/Managed");
+        std::fs::create_dir_all(&managed).unwrap();
+        std::fs::write(managed.join("UnityEngine.CoreModule.dll"), b"x").unwrap();
+        let s = build(Inputs {
+            game: Some(&app),
+            resource_dir: &root,
+            catalog: None,
+            catalog_error: None,
+            app_update: None,
+            catalog_url: catalog::DEFAULT_URL,
+            busy: None,
+            busy_percent: None,
+            running: false,
+        });
+        // SetupStrip finds this entry by its first words.
+        assert!(s.missing[0].starts_with("the VelociDrone update"));
+        assert!(!s.ready);
     }
 
     #[test]

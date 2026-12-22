@@ -57,7 +57,7 @@ copied in at build time). Buttons say what they will actually do: `INSTALL MOD` 
 `REINSTALL MOD` / `UPDATE TO <version>` / `NO MOD PAYLOAD`. Nobody should have to press a
 button to find out what it does.
 
-**BepInEx is fetched rather than bundled** (and only when it is absent) — from the
+**BepInEx is fetched rather than bundled** (when it is absent, or on macOS another version) — from the
 upstream release, with URL, size and sha256 pinned. **"Install BepInEx first" was step one
 of every install and the step most often got wrong.** Unpack it one level too deep and
 **the game starts and nothing happens.**

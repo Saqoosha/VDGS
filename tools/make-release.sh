@@ -76,15 +76,11 @@ else
   exit 1
 fi
 
-BUNDLE_BYTES=$(wc -c < "$STAGE/vdgs-mod/vdgs/vdgs-shaders")
-if [ "$BUNDLE_BYTES" -lt 1000000 ]; then
-  echo "shader bundle is only $BUNDLE_BYTES bytes - it was baked without D3D12 and every" >&2
-  echo "splat shader in it is unsupported. Re-bake before releasing." >&2
-  exit 1
-fi
+. "$ROOT/tools/_bundle.sh"
+check_bundle "$STAGE/vdgs-mod/vdgs/vdgs-shaders"
 # The digest, not just the length: a bundle from the wrong branch is the same size to
 # within a few hundred bytes, and the release is where that stops being recoverable.
-echo "   bundle ok: $BUNDLE_BYTES bytes, sha256 $(shasum -a 256 < "$STAGE/vdgs-mod/vdgs/vdgs-shaders" | cut -d' ' -f1)"
+echo "   sha256 $(shasum -a 256 < "$STAGE/vdgs-mod/vdgs/vdgs-shaders" | cut -d' ' -f1)"
 
 say "building the control UI"
 # The plugin serves this from <game>/vdgs/ui while the game runs. Without it the browser

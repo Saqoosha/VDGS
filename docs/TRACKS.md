@@ -45,7 +45,7 @@ the arrow keys (move object) stay the game's. Placement is tuned from the
 **Tweak** screen.
 
 **On Windows the game must be running on D3D12.** That is its default, so there is normally
-nothing to do. On DX11 no capture draws at all and nothing says why
+nothing to do. On DX11 no capture draws at all and nothing on screen says why.
 
 **Swapping what is shown stalls a frame** (tens of megabytes go to the GPU). A bare `.ply`
 is **re-parsed every time**: 13–14 seconds at four million splats.
@@ -99,4 +99,3 @@ is not permission; the per-source verdicts are in [AGENTS.md](../AGENTS.md).
 | Nothing draws, ever | The game is older than December 2026, or runs on DX11; or `vdgs-shaders` is under 1 MB and needs re-baking |
 | You fly through walls | No `collision.bin`, or the walls are thinner than 10 cm |
 | Published, and it sits in the wrong place | `placement.json` was not included, or the person who downloaded it renamed the track |
-| The game dies after ~5 minutes | Left sitting on the main menu; nothing to do with the mod |

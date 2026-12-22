@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -15,7 +16,7 @@ namespace VDGS
     /// "record": { "poses": "path.json", "out": "rec", "warmup": 30 } plays a pose list
     /// one pose per rendered frame and saves every frame, so a whole flight comes out in
     /// the time the game takes to render it. Pose and screenshot land in the same frame
-    /// (pose set in Update, applied in onPreCull, captured at the end of that frame), so
+    /// (pose set in Update, applied in beginCameraRendering, captured at the end of that frame), so
     /// the images cannot drift behind the poses the way an outside capture loop does.
     /// "poses" is a JSON array of { "pos", "fwd", "up", "name"? }; both paths are relative
     /// to &lt;game&gt;/vdgs. "warmup" frames hold the first pose before recording starts,
@@ -28,7 +29,7 @@ namespace VDGS
     /// what is left on screen is splats over black - the exact condition a WebGL viewer
     /// renders, which is what makes a pixel-for-pixel subtraction meaningful.
     ///
-    /// Applied in Camera.onPreCull, i.e. after the game's own camera scripts have moved the
+    /// Applied in beginCameraRendering, i.e. after the game's own camera scripts have moved the
     /// camera for the frame, so nothing has to be disabled to win.
     /// </summary>
     internal static class EvalCam
@@ -197,9 +198,26 @@ namespace VDGS
             return new Vector3((float)t[0], (float)t[1], (float)t[2]);
         }
 
+        private struct Saved { public CameraClearFlags Clear; public Color Back; public int Mask; public bool Post; }
+        private static readonly Dictionary<Camera, Saved> s_Saved = new Dictionary<Camera, Saved>();
+
+        /// <summary>Undoes black mode: a camera left with an empty mask gets no splat pass.</summary>
+        private static void Restore(Camera cam)
+        {
+            if (!s_Saved.TryGetValue(cam, out var was)) return;
+            s_Saved.Remove(cam);
+            cam.clearFlags = was.Clear;
+            cam.backgroundColor = was.Back;
+            cam.cullingMask = was.Mask;
+            var data = cam.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+            if (data != null) data.renderPostProcessing = was.Post;
+        }
+
         private static void Apply(Camera cam)
         {
-            if (!s_Active || cam == null) return;
+            if (cam == null) return;
+            if (!EmptiedCamera) Restore(cam);
+            if (!s_Active) return;
             // Only cameras that draw to the screen - not UI model cameras or reflections.
             if (cam.cameraType != CameraType.Game || cam.targetTexture != null) return;
             if (s_Pin)
@@ -210,6 +228,10 @@ namespace VDGS
             }
             if (s_Black)
             {
+                var data = cam.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+                if (!s_Saved.ContainsKey(cam))
+                    s_Saved[cam] = new Saved { Clear = cam.clearFlags, Back = cam.backgroundColor,
+                                               Mask = cam.cullingMask, Post = data != null && data.renderPostProcessing };
                 cam.clearFlags = CameraClearFlags.SolidColor;
                 cam.backgroundColor = Color.black;
                 cam.cullingMask = 0;
@@ -221,7 +243,6 @@ namespace VDGS
                 // from the horizon - which reads exactly like the "fog" being hunted. A web
                 // viewer has no post stack at all, so it has to come off for the two images
                 // to be comparable.
-                var data = cam.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
                 if (data != null) data.renderPostProcessing = false;
             }
         }

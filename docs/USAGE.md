@@ -322,7 +322,7 @@ building, baking collision, exporting, publishing.
 - one track may bind several captures
 - binding is **per track, not per scenery**, because many tracks share one scenery
 
-To fly a bound track without its capture, unbind it, or hide it from **Tweak**.
+To fly a bound track without its capture, unbind it.
 
 ---
 

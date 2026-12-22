@@ -9,6 +9,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC1091
 . "$ROOT/tools/_remote.sh"
+# shellcheck disable=SC1091
+. "$ROOT/tools/_bundle.sh"
 
 VERSION="$(grep -oE '<Version>[^<]+' "$ROOT/src/VDGS/VDGS.csproj" | head -1 | cut -d'>' -f2)"
 OUT="$ROOT/build/dist/VDGS-$VERSION"
@@ -32,15 +34,7 @@ if [ ! -f "$BUNDLE" ]; then
   fi
 fi
 
-# A bundle built on macOS, or without the graphics API set, loads fine at runtime
-# but every shader reports isSupported=false. Size is the cheapest tripwire.
-SIZE=$(stat -f%z "$BUNDLE" 2>/dev/null || stat -c%s "$BUNDLE")
-if [ "$SIZE" -lt 1000000 ]; then
-  echo "ERROR: vdgs-shaders is only $SIZE bytes - it was built without D3D12 or on macOS." >&2
-  echo "       Rebuild it on Windows (tools/build-shaders-win.ps1)." >&2
-  exit 1
-fi
-echo "   $SIZE bytes, ok"
+check_bundle "$BUNDLE"
 
 echo "== assembling =="
 rm -rf "$OUT" "$ZIP"

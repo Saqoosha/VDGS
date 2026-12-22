@@ -685,8 +685,7 @@ namespace VDGS
         /// <summary>Spawns exactly the splats bound to this track; despawns the rest.</summary>
         private void ApplyTrackBinding(string track, StringBuilder log)
         {
-            // Nothing on this machine can draw a capture - the game runs on Direct3D 11, so
-            // the splat shaders are unsupported. Spawning anyway
+            // Nothing on this machine can draw a capture. Spawning anyway
             // reads the whole capture into memory and pins it, a hundred megabytes and a
             // multi-second stall per track change, to show nothing. Said once rather than
             // per track, because it will not change while the game is running.

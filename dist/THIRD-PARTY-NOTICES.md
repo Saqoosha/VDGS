@@ -7,8 +7,8 @@ VDGS bundles or derives from the following components.
 ## UnityGaussianSplatting
 
 The splat renderer, the sorting driver and the shaders in `vdgs-shaders` are
-derived from **aras-p/UnityGaussianSplatting**, with the editing tools, URP and
-HDRP passes and the Burst/Collections dependencies removed.
+derived from **aras-p/UnityGaussianSplatting**, with the editing tools and
+the Burst/Collections dependencies removed.
 
 - https://github.com/aras-p/UnityGaussianSplatting
 - Copyright (c) 2023 Aras Pranckevičius

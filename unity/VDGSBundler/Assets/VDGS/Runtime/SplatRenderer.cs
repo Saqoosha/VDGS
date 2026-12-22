@@ -11,7 +11,7 @@ namespace VDGS
     /// Draws all registered splat renderers for a camera.
     ///
     /// Ported from aras-p/UnityGaussianSplatting (MIT). Differences from upstream:
-    ///   - built-in render pipeline only (VelociDrone uses BiRP, so the URP/HDRP hooks are gone)
+    ///   - URP only, through SplatPass
     ///   - no ProfilerMarker (Unity.Profiling is not referenced by the plugin)
     ///   - no editing / selection / cutout support, only rendering
     /// </summary>

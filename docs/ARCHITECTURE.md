@@ -163,7 +163,7 @@ different quality. Only the format-side rule rejects it.
 - dependencies on `Unity.Mathematics`, `Unity.Collections` and `Burst`
 - `Unity.Profiling`
 
-What is left depends on UnityEngine alone. `GpuSorting.cs` already did.
+What is left depends on UnityEngine and the game's own URP. `GpuSorting.cs` needs UnityEngine only.
 
 ### A frame
 
@@ -182,7 +182,7 @@ RenderPipelineManager.beginCameraRendering
 ```
 
 `BeforeRenderingTransparents` puts it **after opaque geometry and before transparents**, which is
-why depth against gates and the aircraft comes out right.
+why depth against gates and the aircraft body comes out right.
 
 ### Culling happens in the distance pass
 

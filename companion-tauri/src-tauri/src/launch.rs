@@ -76,8 +76,13 @@ fn make_executable(exe: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let mut mode = std::fs::metadata(exe)?.permissions();
     if mode.mode() & 0o100 == 0 {
+        let others_can_run = mode.mode() & 0o011 != 0;
         mode.set_mode(mode.mode() | 0o755);
-        std::fs::set_permissions(exe, mode)?;
+        // Another user's file cannot be changed, but may already run for this one.
+        match std::fs::set_permissions(exe, mode) {
+            Err(e) if !others_can_run => return Err(e),
+            _ => {}
+        }
     }
     Ok(())
 }

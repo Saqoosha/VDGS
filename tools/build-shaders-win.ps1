@@ -10,10 +10,7 @@ $game    = if ($env:VDGS_GAME) { $env:VDGS_GAME } else { Join-Path $homeDir 'Dow
 
 $editor = Join-Path $homeDir 'UnityEditors\6000.3.26f1\Editor\Unity.exe'
 if (-not (Test-Path $editor)) {
-    $found = Get-ChildItem (Join-Path $homeDir 'UnityEditors') -Recurse -Filter 'Unity.exe' -ErrorAction SilentlyContinue |
-             Select-Object -First 1
-    if (-not $found) { throw "Unity.exe not found under $(Join-Path $homeDir 'UnityEditors')" }
-    $editor = $found.FullName
+    throw "Unity 6000.3.26f1 not found at $editor - another version bakes a bundle the game cannot load"
 }
 Write-Output "editor: $editor"
 
@@ -22,6 +19,7 @@ if (Test-Path $project) { Remove-Item $project -Recurse -Force }
 tar -xzf $tgz -C $root
 if (-not (Test-Path $project)) { throw "unpack failed: $project missing" }
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+Remove-Item (Join-Path $outDir 'vdgs-shaders') -Force -ErrorAction SilentlyContinue
 
 function Invoke-Unity([string]$method, [string]$log, [string[]]$extra) {
     $argv = @(

@@ -6,7 +6,7 @@ VelociDrone に 3D Gaussian Splatting シーンを読み込む mod。BepInEx プ
 ## 状態
 
 **実データで動作確認済み。Windows と macOS の両方。** 3 シーン同時（計 117 万 splats）を
-RTX 3060 で描画してクラッシュなし。ドローン機体との前後関係も半透明ブレンドも破綻しない。
+RTX 3060 で描画してクラッシュなし。ドローンの機体の本体との前後関係も半透明ブレンドも破綻しない。
 配布まで通っていて、まっさらな機械から 4 クリックで飛べる（「配布は companion アプリ」）。
 公開先は https://vdgs.saqoo.sh で、**両 OS の companion が並んでいる**。
 
@@ -106,7 +106,7 @@ preloader が落ちる問題（BepInEx#1303）の修正が両方入っている�
 うちの fork（`v5.4.23.5-vdgs.1`、役目を終えた）も、Mac ではプラグインを 1 つも読まない。
 **ゲームは普通に起動するので、何も言われない。**
 
-**古い版が既に入っている機械では「BepInEx があるか」を見てはいけない。** ファイル構成が
+**古い版が既に入っている Mac では「BepInEx があるか」を見てはいけない。** ファイル構成が
 同じなので見分けが付かず、動かない loader に mod を載せて READY と表示してしまう。
 導入時に `BepInEx/vdgs-bepinex-version.txt` を書き、それと**ファイルの実在の両方**を見る
 （`bepinex::is_ours`）。印だけ見ると、印が残ってファイルが消えた機械を UI から直せなくなる。
@@ -122,8 +122,9 @@ BepInEx 5.4.23.6 をゲームフォルダに展開。Doorstop 4 が `winhttp.dll
 
 BepInEx 5.4.23 は **ディスクログがデフォルト無効**で、`BepInEx.cfg` はゲームを一度動かすまで
 生成されない。**セクションの不在は「まだ Chainloader に到達していない」という診断情報になる。**
-companion が導入時に `[Logging.Disk] Enabled = true` と `UnityLogListening = false` を書くので
-（既存の `.cfg` には触らない）、手で足す必要はもう無い。後者は、ゲームが毎フレーム投げる例外でログが埋まるのを防ぐため
+companion が導入時に `[Logging.Disk] Enabled = true` を、Windows ではさらに
+`UnityLogListening = false` を書くので（既存の `.cfg` には触らない）、手で足す必要はもう無い。
+後者は、ゲームが毎フレーム投げる例外でログが埋まるのを防ぐため
 （Unity 2021 の版にあった。Unity 6 の版では見ていない）。
 
 プラグインは自前で `<game>/vdgs-probe.log` にも書く。
@@ -210,7 +211,7 @@ CPU 0%）。`softwareupdate --install-rosetta --agree-to-license` で戻る（20
 - **バンドルが 1MB を切ったら失敗を疑う。** splat シェーダーは `#pragma require
   wavebasic/waveballot` を宣言していて、プロジェクトのグラフィックス API が D3D12 で
   ないと**エラーを出さずに** unsupported として焼かれる。バンドルは正常にロードでき、
-  `shader.isSupported` が false になるだけ。正常な値は約 150 万バイト
+  `shader.isSupported` が false になるだけ。正常な値は約 195 万バイト
 
 #### 起動スクリプトは既定でゲームを残す。`-Diagnose` を付けると殺す
 
@@ -692,7 +693,7 @@ F5・F6・F7・F8 は**使っていない**。操作は Web UI から。
 映らなかった** — キャプチャもトラックも紐付けも正しいのに。しかもコメントが指す代替手段
 （F8）は既に廃止済みで、消したら二度と出せない状態だった。
 
-出したくないときは紐付けを外すか、Tweak から隠す。D3D11 で動いているときは、プラグインは
+出したくないときは紐付けを外す。D3D11 で動いているときは、プラグインは
 キャプチャを読み込みもしない — `ShaderBundle.CanDraw` を spawn の前に見ている。見なければ
 124 MB を読んで常駐させ、トラック切り替えごとに数秒止まって、画面には何も出ない。
 
@@ -926,7 +927,7 @@ PostProcessing カメラ（D3D12）で**バインドごと無言で失敗した*
   `DXC: can only use DXC to target D3D from the Windows Editor.`
   **Metal 版を焼くときもこの行はログに出るが無視してよい** — Metal のプログラムはその前に
   焼き終わっている（`metal (total internal programs: 2, unique: 2)` が先に出る）。
-  Metal バンドルは約 437 KB、D3D12 版は約 1.5 MB。**サイズの基準が OS で違う**
+  Metal バンドルは約 746 KB、D3D12 版は約 1.95 MB。**サイズの基準が OS で違う**
 
 **メニュー放置のクラッシュは Unity 6 の版で消えた。** Unity 2021 の版は `-force-d3d12` でメニューに
 3 分 44 秒〜5 分置くと、mod の有無に関わらず落ちた（直前の行は `_LightTexture0`）。Unity 6 の版は

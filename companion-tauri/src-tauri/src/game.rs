@@ -73,6 +73,17 @@ pub fn is_old_engine(app: &Path) -> bool {
         && !managed.join("Unity.RenderPipelines.Universal.Runtime.dll").is_file()
 }
 
+/// An older mod still works in the old game, and this one cannot load there.
+pub fn refuse_old_engine(app: &Path) -> Result<(), String> {
+    if is_old_engine(app) {
+        return Err(
+            "This mod needs the current VelociDrone. Run its launcher to update the game first."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 /// macOS: the `.app`'s parent (`Data/`) is GameRootPath.
 #[cfg(target_os = "macos")]
 pub fn root(app: &Path) -> PathBuf {
@@ -97,7 +108,7 @@ pub fn exe(app: &Path) -> PathBuf {
     win_exe(app)
 }
 
-/// macOS: doorstop dylib + preloader. (Official and patched look the same on disk.)
+/// macOS: doorstop dylib + preloader. (Old and new releases look the same on disk.)
 #[cfg(target_os = "macos")]
 pub fn has_bepinex(root: &Path) -> bool {
     root.join("libdoorstop.dylib").is_file()
@@ -1095,7 +1106,9 @@ mod tests {
         fs::create_dir_all(&managed).unwrap();
         fs::write(managed.join("UnityEngine.CoreModule.dll"), b"x").unwrap();
         assert!(is_old_engine(&app));
+        assert!(refuse_old_engine(&app).is_err());
         fs::write(managed.join("Unity.RenderPipelines.Universal.Runtime.dll"), b"x").unwrap();
+        assert!(refuse_old_engine(&app).is_ok());
         assert!(!is_old_engine(&app));
     }
 

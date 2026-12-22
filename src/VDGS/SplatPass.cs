@@ -11,8 +11,7 @@ namespace VDGS
     /// transparent objects.
     ///
     /// Nothing is added to the game's renderer asset: the pass is enqueued per camera, per
-    /// frame. True Lens needs no special case, because each of its faces is an ordinary
-    /// camera with a render texture of its own.
+    /// frame. Each True Lens face is an ordinary camera with a render texture of its own.
     /// </summary>
     internal sealed class SplatPass : ScriptableRenderPass
     {

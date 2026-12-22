@@ -162,8 +162,7 @@ HLSL 側と一致していなければならず、**間違えても例外は出�
 - `Unity.Mathematics` / `Unity.Collections` / `Burst` への依存
 - `Unity.Profiling`
 
-結果、依存は UnityEngine だけになった。`GpuSorting.cs` は元から UnityEngine のみに
-依存していた。
+結果、依存は UnityEngine とゲーム自身の URP だけになった。`GpuSorting.cs` は UnityEngine のみ。
 
 ### フレームの流れ
 
@@ -182,7 +181,7 @@ RenderPipelineManager.beginCameraRendering
 ```
 
 `BeforeRenderingTransparents` に入れることで、**不透明ジオメトリの後・透明の前**に描かれる。
-ゲートや機体との前後関係が正しく出るのはこのため。
+ゲートや機体の本体との前後関係が正しく出るのはこのため。
 
 ### カリングは距離計算パスでやる
 

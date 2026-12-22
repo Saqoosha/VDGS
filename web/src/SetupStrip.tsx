@@ -149,7 +149,9 @@ function Verdict({ state }: { state: SetupState }) {
         point at the folder holding velocidrone
       </span>
     )
-  if (!state.mod)
+  // Ahead of "not installed": installing is refused until the game is updated.
+  const update = state.missing.find((m) => m.startsWith('the VelociDrone update'))
+  if (!state.mod && !update)
     return (
       <span className="font-mono text-[11px] tracking-[0.14em] text-muted-foreground uppercase">
         not installed
@@ -158,7 +160,7 @@ function Verdict({ state }: { state: SetupState }) {
   if (state.missing.length)
     return (
       <span className="font-mono text-[11px] tracking-[0.14em] text-destructive uppercase">
-        missing: {state.missing.join(' · ')}
+        missing: {state.mod ? state.missing.join(' · ') : update}
       </span>
     )
   return null

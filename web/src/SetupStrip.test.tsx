@@ -45,6 +45,13 @@ describe('the setup strip', () => {
     expect(screen.queryByText(/missing:/i)).toBeNull()
   })
 
+  it('asks for the game update before the mod is installed', () => {
+    const update = 'the VelociDrone update (run its launcher)'
+    render(<SetupStrip state={state({ mod: null, missing: [update, 'the mod'], ready: false })} />)
+    expect(screen.getByText(`missing: ${update}`)).toBeInTheDocument()
+    expect(screen.queryByText(/not installed/i)).toBeNull()
+  })
+
   it('will not offer to install or reinstall the mod while the game is running', () => {
     render(<SetupStrip state={state({ running: true })} />)
     expect(screen.getByRole('button', { name: /reinstall mod/i })).toBeDisabled()

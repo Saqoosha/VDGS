@@ -57,9 +57,8 @@ fn stamp_path(root: &Path) -> std::path::PathBuf {
 /// fine while the game has nothing to load, and the install skips it, so the one button
 /// that could repair the machine is the one that reports there is nothing to repair.
 ///
-/// Windows: `has_bepinex` alone. The official win_x64 zip is the correct loader, so a stamp
-/// that separates official from patched is not needed — but note what that leaves out: any
-/// BepInEx passes, including an older one, matching `GameInstall.HasBepInEx`. The file half
+/// Windows: `has_bepinex` alone. Any BepInEx passes, including an older one: 5.4.23.5 was
+/// checked in the Unity 6 game. The file half
 /// of the invariant is kept, in `has_bepinex` itself.
 #[cfg(target_os = "macos")]
 pub fn is_ours(root: &Path) -> bool {
@@ -220,6 +219,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&p);
         std::fs::create_dir_all(&p).unwrap();
         p
+    }
+
+    #[test]
+    fn the_download_is_the_version_we_stamp() {
+        assert!(release().url.contains(VERSION));
     }
 
     /// macOS: stamp + files. Official-looking files alone must not count as ours.

@@ -28,13 +28,11 @@ float4 _VecScreenParams;    // size of the target; URP may render at another sca
 
 // Scene depth for manual occlusion. The splat pass renders into its own RT and depth:
 // binding the camera depth buffer as a depth attachment (SetRenderTarget with
-// CurrentActive) silently invalidates the whole bind on the game's HDR+PostProcessing
-// cameras under D3D12 - the splats then draw straight into the camera target and the
-// composite reads an empty RT. So the camera depth stays out, and the occlusion the hardware
+// CurrentActive) silently invalidated the whole bind on the Unity 2021 game's cameras under
+// D3D12 - the splats then drew straight into the camera target and the composite read an
+// empty RT. So the camera depth stays out, and the occlusion the hardware
 // Z-test used to give is done here by sampling the camera depth texture instead.
-// The plugin forces DepthTextureMode.Depth on hooked cameras; where the texture is
-// absent (menu, offline render harness) the unbound SRV reads 0 = far plane under
-// reversed-Z, and every splat passes - same behaviour as before.
+// SplatPass asks URP for the depth texture.
 UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
 
 struct v2f
