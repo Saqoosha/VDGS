@@ -4,8 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "cf dev",
-    "build": "cf build",
-    "deploy": "cf deploy"
+    "build": "cf build"
   },
   "devDependencies": {
     "cf": "^1.3.0",

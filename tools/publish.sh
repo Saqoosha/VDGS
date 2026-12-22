@@ -32,6 +32,9 @@ say() { printf '\n== %s ==\n' "$1"; }
 command -v rclone >/dev/null || { echo "rclone is not installed" >&2; exit 1; }
 rclone listremotes 2>/dev/null | grep -qx "$REMOTE:" || {
   echo "rclone has no '$REMOTE:' remote - add one for R2, or set VDGS_R2_REMOTE" >&2; exit 1; }
+command -v bun >/dev/null || { echo "bun is not installed" >&2; exit 1; }
+# Here, not beside the deploy: a failed install must stop before anything is uploaded.
+( cd "$ROOT/worker" && bun install --frozen-lockfile )
 
 # ------------------------------------------------------------------ credentials
 # The mount is a FIFO 1Password refills on every open, so this reads like a file and
@@ -217,7 +220,7 @@ say "site and catalog"
 # The R2 keys go no further. cf authenticates as its own OAuth session and has no
 # use for a bucket write token, and neither does anything its packages drag in.
 unset "$AK_VAR" "$SK_VAR"
-( cd "$ROOT/worker" && bun install --frozen-lockfile && bunx cf deploy )
+( cd "$ROOT/worker" && bunx cf deploy )
 
 say "done"
 echo "check it:  curl -sS -A VDGSCompanion https://vdgs.saqoo.sh/catalog.json | head -3"
