@@ -214,10 +214,10 @@ echo "   all present"
 bash "$ROOT/tools/check_worker_source.sh"
 
 say "site and catalog"
-# The R2 keys go no further. wrangler authenticates as its own OAuth session and has no
-# use for a bucket write token, and neither does anything npx drags in behind it.
+# The R2 keys go no further. cf authenticates as its own OAuth session and has no
+# use for a bucket write token, and neither does anything its packages drag in.
 unset "$AK_VAR" "$SK_VAR"
-( cd "$ROOT/worker" && npx wrangler deploy )
+( cd "$ROOT/worker" && bun install --frozen-lockfile && bunx cf deploy )
 
 say "done"
 echo "check it:  curl -sS -A VDGSCompanion https://vdgs.saqoo.sh/catalog.json | head -3"
