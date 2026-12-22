@@ -56,6 +56,7 @@ public static class RenderBench
     private static void Bench(string sceneDir, int size, int frames, int warmup,
                               bool inside, int cull, float fov)
     {
+        BenchPipeline.Use();
         GameObject go = null;
         SplatRenderer renderer = null;
         var label = "empty";
@@ -99,6 +100,7 @@ public static class RenderBench
             // share measurable. A high value renders with a stale order, which is wrong
             // to look at but exactly right for attributing time.
             r.m_SortNthFrame = ParseInt("-vdgsSortNth", 1);
+            r.m_SHOrder = ParseInt("-vdgsShOrder", 3);
             r.m_FrustumCulling = cull != 0;
             r.m_CullMargin = ParseFloat("-vdgsCullMargin", r.m_CullMargin);
             r.LodDetail = ParseFloat("-vdgsLodDetail", r.LodDetail);

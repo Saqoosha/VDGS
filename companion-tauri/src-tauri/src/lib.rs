@@ -271,18 +271,10 @@ impl Host {
                         .into(),
                 );
             }
-            let root = game::root(&app);
-            // Not "is a loader here" but "is it ours": an official BepInEx has the same
-            // files and a preloader that dies on arm64.
-            if !bepinex::is_ours(&root) {
-                bepinex::install(&root, log, &mut |p| host.percent(Some(p)))
-                    .map_err(|e| e.to_string())?;
-                host.percent(None);
-            }
             let Some(bundled) = game::bundled_mod_dir(&resource_dir) else {
                 return Err("This build carries no mod payload.".into());
             };
-            game::install_bundled_mod(&root, &bundled, log).map_err(|e| e.to_string())
+            host.install_current_mod(&app, &bundled, log)
         });
     }
 
@@ -559,11 +551,27 @@ impl Host {
                         ));
                     }
                     tracks::ImportResult::WouldOverwrite => {
-                        log(format!(
-                            "a different track is already called \"{}\" - left alone, so yours is not replaced",
-                            t.name
+                        let shown = tracks::display_name(&t.name);
+                        let bound = match entry.install_as.as_deref() {
+                            // Nothing is ever bound for such an entry, so no advice would help.
+                            None => true,
+                            Some(s) => game::try_read_bindings(&root)
+                                .map_err(|e| e.to_string())?
+                                .get(&shown)
+                                .is_some_and(|list| list.iter().any(|b| b == s)),
+                        };
+                        // Already bound (an update after the gates changed): the capture
+                        // still shows, so a log line is the whole story.
+                        if bound {
+                            log(format!(
+                                "\"{shown}\" in VelociDrone has other gates than the published course - left alone"
+                            ));
+                            return Ok(());
+                        }
+                        // Unbound: returning Ok left the row back at GET with no reason shown.
+                        return Err(format!(
+                            "The capture is installed, but VelociDrone already has a different track called \"{shown}\", so it was left alone and the capture is not bound to this track. Delete or rename that track in VelociDrone, then get this one again."
                         ));
-                        return Ok(());
                     }
                 }
 
@@ -766,25 +774,57 @@ impl Host {
         });
     }
 
-    fn launch(&self) {
+    /// The loader first: a mod on a loader that cannot start is no mod.
+    fn install_current_mod(
+        &self,
+        app: &Path,
+        bundled: &Path,
+        log: &mut dyn FnMut(String),
+    ) -> Result<(), String> {
+        game::refuse_old_engine(app)?;
+        let root = &game::root(app);
+        // Not "is a loader here" but, on macOS, "is it the pinned one".
+        if !bepinex::is_ours(root) {
+            bepinex::install(root, log, &mut |p| self.percent(Some(p)))
+                .map_err(|e| e.to_string())?;
+            self.percent(None);
+        }
+        game::install_bundled_mod(root, bundled, log).map_err(|e| e.to_string())
+    }
+
+    /// Fly also brings an older mod up to date. A capture updated without the mod it needs
+    /// fails silently: its gates are flown through.
+    fn launch(self: &Arc<Self>) {
         let Some(app) = self.inner.lock().unwrap().game.clone() else {
             return;
         };
-        if launch::is_running() {
-            self.log("VelociDrone is already running");
-            return;
-        }
-        match launch::spawn(&app) {
-            Ok(child) => {
-                self.inner.lock().unwrap().child = Some(child);
-                self.log("started through Doorstop");
-                self.push();
+        let resource_dir = self.resource_dir.clone();
+        self.run_busy("starting the game", move |host, log| {
+            if launch::is_running() {
+                log("VelociDrone is already running".into());
+                return Ok(());
             }
-            Err(ex) => {
-                self.log(&format!("failed: {ex}"));
-                self.error_dialog(&ex.to_string());
+            let root = game::root(&app);
+            if let Some(bundled) = game::bundled_mod_dir(&resource_dir) {
+                let have = game::installed_mod_version(&root);
+                let want = game::dll_file_version(&bundled.join("BepInEx/plugins/VDGS.dll"));
+                // No DLL at all means it was uninstalled, and that choice stands.
+                let installed = root.join("BepInEx/plugins/VDGS.dll").is_file();
+                let older = game::needs_mod_update(have.as_deref(), want.as_deref());
+                if installed && older && game::is_old_engine(&app) {
+                    log("kept the older mod: the new one needs the VelociDrone update".into());
+                } else if installed && older {
+                    log("updating the mod before starting".into());
+                    host.install_current_mod(&app, &bundled, log).map_err(|e| {
+                        format!("The mod could not be updated, so the game was not started: {e}")
+                    })?;
+                }
             }
-        }
+            let child = launch::spawn(&app).map_err(|e| e.to_string())?;
+            host.inner.lock().unwrap().child = Some(child);
+            log("started through Doorstop".into());
+            Ok(())
+        });
     }
 }
 

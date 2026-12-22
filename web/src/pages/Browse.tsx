@@ -211,23 +211,21 @@ export default function Browse({ lang }: { lang: Lang }) {
           {t.trueLensB}
         </p>
         <p className={'mt-2 ' + note}>
-          {t.d3d12}
+          {t.needsUpdate}
         </p>
         {/* The app fetches this itself; the link is for anyone who would rather see what
             they are installing, or who is doing it by hand. */}
         <p className={'mt-2 ' + note}>
           {t.loaderA}
           <a
-            href="https://github.com/BepInEx/BepInEx/releases/tag/v5.4.23.5"
+            href="https://github.com/BepInEx/BepInEx/releases/tag/v5.4.23.6"
             className="text-foreground underline underline-offset-4 hover:text-signal"
           >
             win_x64
           </a>
           {t.loaderMid}
-          {/* Not the official macOS build: that one's preloader dies on arm64 before it
-              loads anything, so the Mac companion installs a patched fork instead. */}
           <a
-            href="https://github.com/Saqoosha/BepInEx/releases/tag/v5.4.23.5-vdgs.1"
+            href="https://github.com/BepInEx/BepInEx/releases/tag/v5.4.23.6"
             className="text-foreground underline underline-offset-4 hover:text-signal"
           >
             macos_universal

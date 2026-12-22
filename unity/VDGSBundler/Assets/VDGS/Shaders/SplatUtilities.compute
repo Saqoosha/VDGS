@@ -22,6 +22,9 @@
 #pragma kernel CSPrepareDrawArgs
 #pragma kernel CSResetActiveCount
 #pragma kernel CSCompactActive
+#pragma kernel CSCalcDistancesVisible
+#pragma kernel CSScanVisible
+#pragma kernel CSCompactVisible
 
 // One variant with the level-of-detail buffers, one without - see GaussianSplatting.hlsl.
 #pragma multi_compile _ VDGS_LOD
@@ -49,6 +52,8 @@
 float4x4 _MatrixObjectToWorld;
 float4x4 _MatrixWorldToObject;
 float4x4 _MatrixMV;
+float4x4 _MatrixVP;
+float4x4 _MatrixP;
 float4 _VecScreenParams;
 float4 _VecWorldSpaceCameraPos;
 int _SelectionMode;
@@ -56,18 +61,12 @@ int _SelectionMode;
 RWStructuredBuffer<uint> _SplatSortDistances;
 RWStructuredBuffer<uint> _SplatSortKeys;
 
-// Frustum culling. Every splat costs a compute thread and an instanced quad whether or
-// not it is on screen, and that per-splat cost is 87% of the frame - so the cheapest
-// thing to do with an invisible splat is not to look at it.
+// Frustum culling: the cheapest thing to do with an invisible splat is not to look at it.
 //
-// The cull happens here, in the distance pass, because this is where the draw order is
-// decided. A culled splat gets the maximum sort key; the sort is ascending, so it parks
-// past every visible splat and the indirect draw simply stops before reaching it. That
-// removes it from the rasteriser and from CSCalcViewData's useful work in one move,
-// without a separate compaction pass.
+// The cull happens in the distance pass, which decides the draw order. CSCalcViewData runs
+// in splat order rather than draw order, so it repeats the test through SplatCulled.
 float4x4 _MatrixObjectToClip;
 uint _CullEnabled;
-float _CullMargin;
 // Projection scale (P._m00, P._m11) and the world scale of this splat object, so the
 // margin can be derived from each splat's own size instead of from one global number.
 float2 _CullProjScale;
@@ -81,13 +80,15 @@ float _CullCenterSlack;
 // 50 KB for three million - and stays in cache.
 RWStructuredBuffer<uint> _SplatChunkRadius;
 RWStructuredBuffer<uint> _SplatVisibleCount;
-// Splats the sort actually has to order: the level-of-detail selection's active set, or
-// every resident splat when the capture has no levels. A parked key still costs a full
+// Splats the distance pass visits: the level-of-detail selection's active set, or every
+// resident splat when the capture has no levels. A parked key still costs a full
 // pass of the radix sort, so the resident-but-unselected majority has to leave the buffer
 // rather than sit at the end of it.
 RWStructuredBuffer<uint> _SplatActiveCount;
 uint _SortCount;
 RWStructuredBuffer<uint> _SplatDrawArgs;
+RWStructuredBuffer<uint> _SplatDrawStarts;
+#define DRAW_BATCHES 8      // kDrawBatches in SplatRenderer.cs
 uint _SplatCount;
 
 // radix sort etc. friendly, see http://stereopsis.com/radix.html
@@ -96,6 +97,47 @@ uint FloatToSortableUint(float f)
     uint fu = asuint(f);
     uint mask = -((int)(fu >> 31)) | 0x80000000;
     return fu ^ mask;
+}
+
+/// True when a splat is outside the frustum. Shared by the distance pass, which decides
+/// what gets drawn, and the view pass, which must skip the same splats.
+bool SplatCulled(float3 posObj, uint origIdx)
+{
+    if (_CullEnabled == 0)
+        return false;
+
+    float4 clip = mul(_MatrixObjectToClip, float4(posObj, 1));
+
+    // Per-splat, not per-scene. A single global margin has to cover the largest
+    // gaussian anywhere in the capture, and captures hold a few enormous diffuse
+    // ones, so every small splat ends up paying for them. Bounding each splat by its
+    // own size keeps the cull exact where it matters and tight everywhere else.
+    float radius = asfloat(_SplatChunkRadius[origIdx / kChunkSize]) * _CullRadiusScale;
+
+    // clip.w is the view depth, so a sphere of world radius r about the centre
+    // reaches clip.w +/- r along the axis and r * P00 across it.
+    bool culled = (clip.w + radius <= 0)
+          || abs(clip.x) > clip.w + radius * _CullProjScale.x
+          || abs(clip.y) > clip.w + radius * _CullProjScale.y;
+
+    // The margin above deliberately keeps a splat whose centre is off screen but whose
+    // body reaches into it. Standing inside a capture that is the wrong rule: the
+    // camera sits among splats a few centimetres away, each projects to thousands of
+    // pixels, and dozens of them smear across the whole frame as a haze. The web
+    // reference viewers instead drop on the centre alone -
+    //
+    //     float clip = 1.2 * pos2d.w;
+    //     if (pos2d.x < -clip || pos2d.x > clip || ...) return;   antimatter15/splat
+    //
+    // which quietly removes exactly those near-camera splats. _CullCenterSlack > 0
+    // adds that test; 1.2 is the web constant.
+    if (_CullCenterSlack > 0)
+    {
+        float lim = _CullCenterSlack * clip.w;
+        culled = culled || clip.w <= 0
+              || abs(clip.x) > lim || abs(clip.y) > lim;
+    }
+    return culled;
 }
 
 [numthreads(GROUP_SIZE,1,1)]
@@ -120,41 +162,7 @@ void CSCalcDistances (uint3 id : SV_DispatchThreadID)
     float3 posObj = LoadSplatPos(origIdx);
     float3 pos = mul(_MatrixMV, float4(posObj.xyz, 1)).xyz;
 
-    bool culled = false;
-    if (_CullEnabled != 0)
-    {
-        float4 clip = mul(_MatrixObjectToClip, float4(posObj, 1));
-
-        // Per-splat, not per-scene. A single global margin has to cover the largest
-        // gaussian anywhere in the capture, and captures hold a few enormous diffuse
-        // ones, so every small splat ends up paying for them. Bounding each splat by its
-        // own size keeps the cull exact where it matters and tight everywhere else.
-        float radius = asfloat(_SplatChunkRadius[origIdx / kChunkSize]) * _CullRadiusScale;
-
-        // clip.w is the view depth, so a sphere of world radius r about the centre
-        // reaches clip.w +/- r along the axis and r * P00 across it.
-        culled = (clip.w + radius <= 0)
-              || abs(clip.x) > clip.w + radius * _CullProjScale.x
-              || abs(clip.y) > clip.w + radius * _CullProjScale.y;
-
-        // The margin above deliberately keeps a splat whose centre is off screen but whose
-        // body reaches into it. Standing inside a capture that is the wrong rule: the
-        // camera sits among splats a few centimetres away, each projects to thousands of
-        // pixels, and dozens of them smear across the whole frame as a haze. The web
-        // reference viewers instead drop on the centre alone -
-        //
-        //     float clip = 1.2 * pos2d.w;
-        //     if (pos2d.x < -clip || pos2d.x > clip || ...) return;   antimatter15/splat
-        //
-        // which quietly removes exactly those near-camera splats. _CullCenterSlack > 0
-        // adds that test; 1.2 is the web constant.
-        if (_CullCenterSlack > 0)
-        {
-            float lim = _CullCenterSlack * clip.w;
-            culled = culled || clip.w <= 0
-                  || abs(clip.x) > lim || abs(clip.y) > lim;
-        }
-    }
+    bool culled = SplatCulled(posObj, origIdx);
 
     _SplatSortDistances[idx] = culled ? 0xFFFFFFFFu : FloatToSortableUint(pos.z);
 
@@ -163,6 +171,135 @@ void CSCalcDistances (uint3 id : SV_DispatchThreadID)
     uint waveVisible = WaveActiveCountBits(!culled);
     if (WaveIsFirstLane() && waveVisible > 0)
         InterlockedAdd(_SplatVisibleCount[0], waveVisible);
+}
+
+// Sorting only the visible splats, for captures without levels of detail.
+//
+// Three passes: distances in splat order, a prefix sum over the visible count of each
+// block, then a gather into the front of the sort's input.
+// The sort is dispatched indirectly with the visible count.
+//
+// The gather keeps splat order on purpose. Appending through one atomic counter is shorter,
+// but its order changes from frame to frame, and splats at equal depth would swap with it.
+//
+// Captures with levels stay on CSCalcDistances: their key buffer holds the selected set
+// between frames, and the gather would overwrite it.
+RWStructuredBuffer<uint> _VisibleDistances;  // per splat, in splat order; culled = 0xFFFFFFFF
+RWStructuredBuffer<uint> _VisibleBlocks;     // per GROUP_SIZE splats: count, then exclusive sum
+RWStructuredBuffer<uint> _VisibleSortCount;  // b_sortCount of the radix sort
+RWStructuredBuffer<uint> _VisibleSortArgs;   // indirect dispatch, one group per partition
+
+groupshared uint g_visibleInBlock;
+groupshared uint g_visibleSum[GROUP_SIZE];
+groupshared uint g_visibleMask[GROUP_SIZE / 32];
+groupshared uint g_visibleMaskBase[GROUP_SIZE / 32];
+
+[numthreads(GROUP_SIZE,1,1)]
+void CSCalcDistancesVisible (uint3 id : SV_DispatchThreadID, uint gtid : SV_GroupIndex, uint3 gid : SV_GroupID)
+{
+    if (gtid == 0)
+        g_visibleInBlock = 0;
+    GroupMemoryBarrierWithGroupSync();
+
+    uint idx = id.x;
+    if (idx < _SortCount)
+    {
+        float3 posObj = LoadSplatPos(idx);
+        float z = mul(_MatrixMV, float4(posObj, 1)).z;
+        uint key = SplatCulled(posObj, idx) ? 0xFFFFFFFFu : FloatToSortableUint(z);
+        _VisibleDistances[idx] = key;
+        // Same test as the gather: a NaN depth can produce the culled key too.
+        bool visible = key != 0xFFFFFFFFu;
+        uint waveVisible = WaveActiveCountBits(visible);
+        if (WaveIsFirstLane())
+            InterlockedAdd(g_visibleInBlock, waveVisible);
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    if (gtid == 0)
+        _VisibleBlocks[gid.x] = g_visibleInBlock;
+}
+
+/// One group for the whole capture: each thread sums a run of blocks, the group turns the
+/// runs into a prefix sum, and each thread writes its run back as exclusive offsets.
+[numthreads(GROUP_SIZE,1,1)]
+void CSScanVisible (uint gtid : SV_GroupIndex)
+{
+    uint blocks = (_SortCount + GROUP_SIZE - 1) / GROUP_SIZE;
+    uint run = (blocks + GROUP_SIZE - 1) / GROUP_SIZE;
+    uint first = gtid * run;
+    uint last = min(first + run, blocks);
+
+    uint own = 0;
+    uint i;
+    for (i = first; i < last; ++i)
+        own += _VisibleBlocks[i];
+    g_visibleSum[gtid] = own;
+    GroupMemoryBarrierWithGroupSync();
+
+    for (uint step = 1; step < GROUP_SIZE; step <<= 1)
+    {
+        uint left = gtid >= step ? g_visibleSum[gtid - step] : 0;
+        GroupMemoryBarrierWithGroupSync();
+        g_visibleSum[gtid] += left;
+        GroupMemoryBarrierWithGroupSync();
+    }
+
+    uint offset = g_visibleSum[gtid] - own;
+    for (i = first; i < last; ++i)
+    {
+        uint count = _VisibleBlocks[i];
+        _VisibleBlocks[i] = offset;
+        offset += count;
+    }
+
+    if (gtid == GROUP_SIZE - 1)
+    {
+        uint total = g_visibleSum[gtid];
+        uint partitions = (total + PART_SIZE - 1) / PART_SIZE;
+        _SplatVisibleCount[0] = total;
+        _VisibleSortCount[0] = total;
+        _VisibleSortCount[1] = partitions;
+        _VisibleSortArgs[0] = partitions;
+        _VisibleSortArgs[1] = 1;
+        _VisibleSortArgs[2] = 1;
+    }
+}
+
+[numthreads(GROUP_SIZE,1,1)]
+void CSCompactVisible (uint3 id : SV_DispatchThreadID, uint gtid : SV_GroupIndex, uint3 gid : SV_GroupID)
+{
+    uint word = gtid / 32;
+    uint bit = 1u << (gtid & 31);
+    if (gtid < GROUP_SIZE / 32)
+        g_visibleMask[gtid] = 0;
+    GroupMemoryBarrierWithGroupSync();
+
+    uint idx = id.x;
+    uint key = 0xFFFFFFFFu;
+    if (idx < _SortCount)
+        key = _VisibleDistances[idx];
+    bool visible = key != 0xFFFFFFFFu;
+    if (visible)
+        InterlockedOr(g_visibleMask[word], bit);
+    GroupMemoryBarrierWithGroupSync();
+
+    if (gtid < GROUP_SIZE / 32)
+    {
+        uint before = 0;
+        for (uint w = 0; w < gtid; ++w)
+            before += countbits(g_visibleMask[w]);
+        g_visibleMaskBase[gtid] = before;
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    if (visible)
+    {
+        uint slot = _VisibleBlocks[gid.x] + g_visibleMaskBase[word]
+                  + countbits(g_visibleMask[word] & (bit - 1));
+        _SplatSortDistances[slot] = key;
+        _SplatSortKeys[slot] = idx;
+    }
 }
 
 [numthreads(GROUP_SIZE,1,1)]
@@ -212,13 +349,24 @@ void CSResetVisibleCount (uint3 id : SV_DispatchThreadID)
 [numthreads(1,1,1)]
 void CSPrepareDrawArgs (uint3 id : SV_DispatchThreadID)
 {
-    // DrawProceduralIndirect with an index buffer: indexCountPerInstance, instanceCount,
-    // startIndex, baseVertexIndex, startInstance.
-    _SplatDrawArgs[0] = 6;
-    _SplatDrawArgs[1] = _SplatVisibleCount[0];
-    _SplatDrawArgs[2] = 0;
-    _SplatDrawArgs[3] = 0;
-    _SplatDrawArgs[4] = 0;
+    // The visible splats, nearest first, in batches that grow with distance: near splats
+    // are large and make pixels opaque early, so the first checks should come soon.
+    uint visible = _SplatVisibleCount[0];
+    uint start = 0;
+    for (uint i = 0; i < DRAW_BATCHES; ++i)
+    {
+        float t = (i + 1) / (float)DRAW_BATCHES;
+        uint end = i + 1 == DRAW_BATCHES ? visible : min((uint)(visible * t * t), visible);
+        // DrawProceduralIndirect with an index buffer: indexCountPerInstance, instanceCount,
+        // startIndex, baseVertexIndex, startInstance.
+        _SplatDrawArgs[i * 5 + 0] = 6;
+        _SplatDrawArgs[i * 5 + 1] = end - start;
+        _SplatDrawArgs[i * 5 + 2] = 0;
+        _SplatDrawArgs[i * 5 + 3] = 0;
+        _SplatDrawArgs[i * 5 + 4] = 0;
+        _SplatDrawStarts[i] = start;
+        start = end;
+    }
 }
 
 RWStructuredBuffer<SplatViewData> _SplatViewData;
@@ -306,7 +454,13 @@ void DecomposeCovariance(float3 cov2d, out float2 v1, out float2 v2)
     lambda2 = max(lambda2, 0.1);
     float2 diagVec = normalize(float2(offDiag, lambda1 - diag1));
     diagVec.y = -diagVec.y;
-    float maxSize = 4096.0;
+    // Cap each axis the way PlayCanvas (SuperSplat) does: min(1024, shorter screen side)
+    // in its units, which count double because its focal length is width * P00 rather
+    // than width * P00 / 2. The old 4096 let a splat a few tens of centimetres from the
+    // camera (sqrt(2*lambda1) ~11,000 px at 1080p) spread nearly flat over the whole
+    // frame at its own opacity, a veil the web viewers never show; capped, its falloff
+    // lands within about one screen height.
+    float maxSize = 0.5 * min(1024.0, min(_VecScreenParams.x, _VecScreenParams.y));
     v1 = min(sqrt(2.0 * lambda1), maxSize) * diagVec;
     v2 = min(sqrt(2.0 * lambda2), maxSize) * float2(diagVec.y, -diagVec.x);
 
@@ -340,11 +494,11 @@ bool IsSplatCut(float3 pos)
 
 void CalcViewDataFor(uint idx)
 {
-    SplatData splat = LoadSplatData(idx);
+    SplatData splat = LoadSplatGeometry(idx);
     SplatViewData view = (SplatViewData)0;
     
     float3 centerWorldPos = mul(_MatrixObjectToWorld, float4(splat.pos,1)).xyz;
-    float4 centerClipPos = mul(UNITY_MATRIX_VP, float4(centerWorldPos, 1));
+    float4 centerClipPos = mul(_MatrixVP, float4(centerWorldPos, 1));
     half opacityScale = _SplatOpacityScale;
     float splatScale = _SplatScale;
 
@@ -380,42 +534,65 @@ void CalcViewDataFor(uint idx)
         float splatScale2 = splatScale * splatScale;
         cov3d0 *= splatScale2;
         cov3d1 *= splatScale2;
-        float3 cov2d = CalcCovariance2D(splat.pos, cov3d0, cov3d1, _MatrixMV, UNITY_MATRIX_P, _VecScreenParams);
+        float3 cov2d = CalcCovariance2D(splat.pos, cov3d0, cov3d1, _MatrixMV, _MatrixP, _VecScreenParams);
         
         DecomposeCovariance(cov2d, view.axis1, view.axis2);
 
-        float3 worldViewDir = _VecWorldSpaceCameraPos.xyz - centerWorldPos;
-        float3 objViewDir = mul((float3x3)_MatrixWorldToObject, worldViewDir);
-        objViewDir = normalize(objViewDir);
+        // Off-screen test on the capped footprint (the quad reaches 2 axis lengths), as
+        // PlayCanvas does after its cap: a near splat whose centre is off screen no longer
+        // reaches into the frame once it cannot grow past the cap, so it is dropped here
+        // rather than drawn as a sliver of haze along the edge.
+        float2 centerPx = centerClipPos.xy / centerClipPos.w * 0.5 * _VecScreenParams.xy;
+        float reach = 2.0 * max(length(view.axis1), length(view.axis2));
+        if (any(abs(centerPx) - reach > 0.5 * _VecScreenParams.xy))
+            view.pos.w = 0;
 
-        half4 col;
-        col.rgb = ShadeSH(splat.sh, objViewDir, _SHOrder, _SHOnly != 0);
-        col.a = min(splat.opacity * opacityScale, 65000);
-        view.color.x = (f32tof16(col.r) << 16) | f32tof16(col.g);
-        view.color.y = (f32tof16(col.b) << 16) | f32tof16(col.a);
+        // The cull keeps centres out to 1.2x the frame, so part of what reaches this point
+        // is dropped by the footprint test above. Those never need a colour.
+        if (view.pos.w > 0)
+        {
+            LoadSplatShading(idx, splat);
+
+            float3 worldViewDir = _VecWorldSpaceCameraPos.xyz - centerWorldPos;
+            float3 objViewDir = mul((float3x3)_MatrixWorldToObject, worldViewDir);
+            objViewDir = normalize(objViewDir);
+
+            half4 col;
+            col.rgb = ShadeSH(splat.sh, objViewDir, _SHOrder, _SHOnly != 0);
+            col.a = min(splat.opacity * opacityScale, 65000);
+            view.color.x = (f32tof16(col.r) << 16) | f32tof16(col.g);
+            view.color.y = (f32tof16(col.b) << 16) | f32tof16(col.a);
+        }
     }
     
     _SplatViewData[idx] = view;
 }
 
-/// Without levels of detail the thread index IS the splat, and every splat is visited.
+/// Without levels of detail the thread index IS the splat.
 [numthreads(GROUP_SIZE,1,1)]
 void CSCalcViewData (uint3 id : SV_DispatchThreadID)
 {
     if (id.x >= _SplatCount)
         return;
+    // Clearing the position keeps a culled splat out of the draw whatever the sort decided.
+    if (SplatCulled(LoadSplatPos(id.x), id.x))
+    {
+        _SplatViewData[id.x].pos = 0;
+        return;
+    }
     CalcViewDataFor(id.x);
 }
 
-/// With levels, only the selected splats, read through the key buffer.
+/// With levels, only the visible selected splats, read through the key buffer.
 ///
-/// A separate kernel rather than a branch inside one: this pass is 87% of the frame, and
-/// merely binding the sort's key buffer to it cost a 2.24M .ply about 1 ms a frame on the
+/// A separate kernel rather than a branch inside one: merely binding the sort's key buffer to it cost a 2.24M .ply about 1 ms a frame on the
 /// RTX 3060 even with the branch never taken.
 [numthreads(GROUP_SIZE,1,1)]
 void CSCalcViewDataLod (uint3 id : SV_DispatchThreadID)
 {
-    if (id.x >= _SortCount)
+    // The keys are sorted by now, so the visible splats come first and the culled ones
+    // are parked behind them.
+    if (id.x >= _SplatVisibleCount[0])
         return;
     CalcViewDataFor(_SplatSortKeys[id.x]);
 }
@@ -571,7 +748,7 @@ void CSSelectionUpdate (uint3 id : SV_DispatchThreadID)
         return;
 
     float3 centerWorldPos = mul(_MatrixObjectToWorld, float4(pos,1)).xyz;
-    float4 centerClipPos = mul(UNITY_MATRIX_VP, float4(centerWorldPos, 1));
+    float4 centerClipPos = mul(_MatrixVP, float4(centerWorldPos, 1));
     centerClipPos.y *= -1;
     bool behindCam = centerClipPos.w <= 0;
     if (behindCam)

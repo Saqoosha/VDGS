@@ -7,26 +7,22 @@ use crate::catalog;
 #[cfg(target_os = "macos")]
 use std::process::Command;
 
-/// macOS: the patched universal build, with the arm64 MonoMod fix.
-#[cfg(target_os = "macos")]
-pub const VERSION: &str = "5.4.23.5-vdgs.1";
-
-/// Windows: the official release, which needs no patch.
+/// The official release on both systems. 5.4.23.6 is the first that starts on macOS under
+/// Unity 6.3: it carries Doorstop 4.6.0, which can hook that engine, and the arm64 plugin fix
+/// our own fork existed for.
 ///
-/// A log string only. `is_ours` does not compare against it, matching `MainForm.cs`, so an
-/// older BepInEx already on the machine is kept rather than upgraded — do not read this
-/// constant as a floor.
-#[cfg(windows)]
-pub const VERSION: &str = "5.4.23.5";
+/// On Windows it is a log string only: `is_ours` does not compare against it, so an older
+/// BepInEx already on the machine is kept.
+pub const VERSION: &str = "5.4.23.6";
 
 #[cfg(target_os = "macos")]
 pub fn release() -> catalog::FileRef {
     catalog::FileRef {
-        url: "https://github.com/Saqoosha/BepInEx/releases/download/v5.4.23.5-vdgs.1/BepInEx_macos_universal_5.4.23.5-vdgs.1.zip"
+        url: "https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.6/BepInEx_macos_universal_5.4.23.6.zip"
             .into(),
-        bytes: 660321,
+        bytes: 663129,
         sha256: Some(
-            "950d55271c176c732fc896bcdae2750978ef92b940c951aa7fad0eb4251f1d61".into(),
+            "2e711e21f6570da964fce4654b1976500dbe043f61778bce0008500078564638".into(),
         ),
     }
 }
@@ -34,24 +30,20 @@ pub fn release() -> catalog::FileRef {
 #[cfg(windows)]
 pub fn release() -> catalog::FileRef {
     catalog::FileRef {
-        url: "https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.5/BepInEx_win_x64_5.4.23.5.zip"
+        url: "https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.6/BepInEx_win_x64_5.4.23.6.zip"
             .into(),
-        bytes: 639118,
+        bytes: 642076,
         sha256: Some(
-            "82f9878551030f54657792c0740d9d51a09500eeae1fba21106b0c441e6732c4".into(),
+            "6c57a714a892efb4e9e1fef63d608a3391f30ec984031c465404e4ee381a0755".into(),
         ),
     }
 }
 
 /// Records which BepInEx this app put there.
 ///
-/// macOS only. The loader's own files do not say. An official macOS BepInEx has the same
-/// dylib and the same preloader path as the patched one, so "is BepInEx here" cannot answer
-/// "is the preloader the one that survives arm64" - and the official one does not: it dies
-/// before the chainloader and the game starts with no plugins. Skipping the install on the
-/// strength of those files would drop our plugin into a loader that never runs it, and
-/// then report the machine ready. Windows uses the official release, so there is nothing to
-/// distinguish and no stamp is written.
+/// macOS only. The loader's own files do not say which release they are, and every release
+/// before 5.4.23.6 loads no plugin there: it cannot hook Unity 6.3, or dies on arm64. The
+/// game then starts normally with nothing in it, so an older loader has to be replaced.
 #[cfg(target_os = "macos")]
 fn stamp_path(root: &Path) -> std::path::PathBuf {
     root.join("BepInEx/vdgs-bepinex-version.txt")
@@ -59,15 +51,14 @@ fn stamp_path(root: &Path) -> std::path::PathBuf {
 
 /// Whether a loader this app can work with is already here.
 ///
-/// macOS: both halves are needed. Without the stamp, another BepInEx - the official
-/// release, an older fork, a hand-unzipped copy - passes as ours and is never replaced.
+/// macOS: both halves are needed. Without the stamp, another BepInEx - an older release, our
+/// former fork, a hand-unzipped copy - passes as ours and is never replaced.
 /// Without the file check, a stamp that outlived the files it describes says the loader is
 /// fine while the game has nothing to load, and the install skips it, so the one button
 /// that could repair the machine is the one that reports there is nothing to repair.
 ///
-/// Windows: `has_bepinex` alone. The official win_x64 zip is the correct loader, so a stamp
-/// that separates official from patched is not needed — but note what that leaves out: any
-/// BepInEx passes, including an older one, matching `GameInstall.HasBepInEx`. The file half
+/// Windows: `has_bepinex` alone. Any BepInEx passes, including an older one: 5.4.23.5 was
+/// checked in the Unity 6 game. The file half
 /// of the invariant is kept, in `has_bepinex` itself.
 #[cfg(target_os = "macos")]
 pub fn is_ours(root: &Path) -> bool {
@@ -146,13 +137,8 @@ pub fn uninstall(root: &Path, log: &mut dyn FnMut(String)) -> std::io::Result<()
 
 /// Turns on the disk log, once, before the game has ever written a config of its own.
 ///
-/// Shorter than the Windows companion's version on purpose. That one also sets
-/// `UnityLogListening = false`, because under `-force-d3d12` the game's own Auto Exposure
-/// throws every frame and the listener copies the exception into BepInEx's log until it
-/// reaches tens of megabytes. macOS renders through Metal and never passes that flag, so
-/// there is no spam to suppress - and leaving the listener on is what puts the game's own
-/// messages in the log, which is the first thing anyone reads when a capture does not
-/// appear. AGENTS.md describes the Windows behaviour; this is the deliberate difference.
+/// The Unity log listener stays on: it puts the game's own messages in the log, which is
+/// the first thing anyone reads when a capture does not appear.
 #[cfg(target_os = "macos")]
 pub fn write_logging_config(root: &Path) -> std::io::Result<()> {
     let path = root.join("BepInEx/config/BepInEx.cfg");
@@ -169,13 +155,10 @@ pub fn write_logging_config(root: &Path) -> std::io::Result<()> {
 }
 
 /// BepInEx writes no config until the game has been run once, and its defaults are wrong
-/// for this game in a way that costs real disk.
+/// for this game: the disk log is off.
 ///
-/// Under `-force-d3d12` the game's own Auto Exposure throws every frame - a fault in the
-/// game, not the mod, and harmless to the picture. With Unity log listening on, that
-/// exception is copied into the BepInEx log until it reaches tens of megabytes; one session
-/// was measured at 64 MB. Turning listening off leaves the exceptions in Player.log where
-/// they belong. (Matches BepInEx.cs::WriteLoggingConfig.)
+/// Unity log listening is off so that an exception the game throws every frame stays in
+/// Player.log instead of being copied here too; the Unity 2021 build threw one like that.
 #[cfg(windows)]
 pub fn write_logging_config(root: &Path) -> std::io::Result<()> {
     let path = root.join("BepInEx/config/BepInEx.cfg");
@@ -238,13 +221,17 @@ mod tests {
         p
     }
 
+    #[test]
+    fn the_download_is_the_version_we_stamp() {
+        assert!(release().url.contains(VERSION));
+    }
+
     /// macOS: stamp + files. Official-looking files alone must not count as ours.
     #[cfg(target_os = "macos")]
     #[test]
     fn only_our_own_build_counts_as_installed() {
         let root = tmp();
-        // A loader that is present but not ours - the official macOS release looks exactly
-        // like this - must not satisfy the check.
+        // A loader of unknown version must not satisfy the check.
         std::fs::create_dir_all(root.join("BepInEx/core")).unwrap();
         std::fs::write(root.join("BepInEx/core/BepInEx.Preloader.dll"), b"x").unwrap();
         std::fs::write(root.join("libdoorstop.dylib"), b"x").unwrap();
@@ -253,8 +240,8 @@ mod tests {
         std::fs::write(stamp_path(&root), VERSION).unwrap();
         assert!(is_ours(&root));
 
-        std::fs::write(stamp_path(&root), "5.4.23.5-vdgs.0").unwrap();
-        assert!(!is_ours(&root), "an older fork is replaced, not kept");
+        std::fs::write(stamp_path(&root), "5.4.23.5-vdgs.1").unwrap();
+        assert!(!is_ours(&root), "our former fork is replaced, not kept");
 
         // A stamp that outlived the loader must not report the loader as present, or the
         // install skips the very files that are missing and the app stays broken.

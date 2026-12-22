@@ -14,11 +14,11 @@ real, scanned place in an FPV drone simulator.
 Download **vdgs-companion** from the
 [latest release](https://github.com/Saqoosha/VDGS/releases/latest) and run it. It finds
 VelociDrone, installs the mod, fetches a capture and its course, and launches the game
-with the flag the shaders need — four clicks, no checkout of this repository.
+— four clicks, no checkout of this repository.
 
-You need VelociDrone 1.16.0 on Windows and a GPU that can do D3D12; the mod always
-launches with `-force-d3d12`, because the sort compute uses SM6 wave intrinsics and the
-shaders bake as unsupported without it. Captures are fetched from inside the app, not from
+You need the December 2026 VelociDrone update (Unity 6) or later — start the game once from
+its own launcher to get it — on Windows with a GPU that can do D3D12, or on an Apple Silicon
+Mac. Captures are fetched from inside the app, not from
 here — they are hundreds of megabytes each. Step-by-step: [docs/USAGE.md](docs/USAGE.md).
 
 ## What it does
@@ -49,8 +49,8 @@ The plugin polls the loaded track name once a second and shows or hides captures
 to `bindings.json`, so a scene appears on the tracks you bound it to and nowhere else.
 
 Rendering is a port of [aras-p/UnityGaussianSplatting](https://github.com/aras-p/UnityGaussianSplatting)
-(MIT), stripped of editing, the URP/HDRP paths and the Burst dependency so it runs inside
-an injected plugin.
+(MIT), stripped of editing and the Burst dependency so it runs inside an injected plugin,
+and drawn from a URP render pass.
 
 ## Documentation
 
@@ -69,13 +69,13 @@ an injected plugin.
 
 ## Requirements
 
-- VelociDrone, built on Unity 2021.3.45f2
-- **A D3D12-capable GPU.** Sorting splats needs Shader Model 6 wave intrinsics, so DX11
-  will not do. Launch the game with `-force-d3d12`
-- BepInEx 5.4.23.5 (win_x64)
+- VelociDrone, built on Unity 6000.3.26f1 (the December 2026 update or later)
+- On Windows, **a D3D12-capable GPU.** Sorting splats needs Shader Model 6 wave intrinsics, so
+  DX11 will not do. The game uses D3D12 by default
+- BepInEx 5.4.23.6
 
-Building the mod additionally needs Unity 2021.3.45f2 **on Windows** for the shader bundle —
-macOS cannot compile D3D shaders. Adding a capture needs nothing: drop the `.ply` in.
+Building the mod additionally needs Unity 6000.3 for the shader bundle, and the D3D12 one
+has to be baked **on Windows** — macOS cannot compile D3D shaders. Adding a capture needs nothing: drop the `.ply` in.
 
 ## Please do not
 

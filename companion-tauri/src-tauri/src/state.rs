@@ -94,8 +94,8 @@ pub struct SetupState {
     pub catalog: Option<CatalogOut>,
     pub unbound: Vec<Unbound>,
     /// VelociDrone's True Lens setting. None = unknown (no game, or the row is absent);
-    /// only Some(true) must be shown as a warning — with it on the mod draws and nothing
-    /// reaches the screen, and every log still says success.
+    /// only Some(true) must be shown as a warning — with it on the capture is drawn once
+    /// per extra camera, so the frame rate drops.
     #[serde(rename = "trueLens")]
     pub true_lens: Option<bool>,
     #[serde(rename = "lanUrl")]
@@ -132,11 +132,12 @@ pub fn build(i: Inputs) -> SetupState {
 
     if let Some(app) = i.game {
         let root = game::root(app);
-        // The patched loader specifically. One that is merely present may be the official
-        // build, which cannot load anything on Apple Silicon - reporting that as satisfied
-        // is how a machine ends up calling itself ready and drawing nothing. That argument
-        // is macOS's; on Windows the official release is the right loader and `is_ours`
-        // asks only whether a working one is there.
+        // Fly bypasses VelociDrone's own launcher, so a game nobody updated stays on the old
+        // engine, where the mod cannot load and nothing says so.
+        if game::is_old_engine(app) {
+            missing.push("the VelociDrone update (run its launcher)".into());
+        }
+        // macOS: the pinned version. Windows: any BepInEx, older ones work there.
         if !bepinex::is_ours(&root) {
             missing.push("BepInEx".into());
         }
@@ -391,6 +392,32 @@ mod tests {
             assert!(url.ends_with(":8777/"), "{url}");
             assert!(!url.contains("127.0.0.1"), "{url}");
         }
+    }
+
+    #[test]
+    fn build_asks_for_the_game_update_first() {
+        let root = tmp();
+        let app = fixture_game(&root);
+        #[cfg(target_os = "macos")]
+        let managed = app.join("Contents/Resources/Data/Managed");
+        #[cfg(windows)]
+        let managed = app.join("velocidrone_Data/Managed");
+        std::fs::create_dir_all(&managed).unwrap();
+        std::fs::write(managed.join("UnityEngine.CoreModule.dll"), b"x").unwrap();
+        let s = build(Inputs {
+            game: Some(&app),
+            resource_dir: &root,
+            catalog: None,
+            catalog_error: None,
+            app_update: None,
+            catalog_url: catalog::DEFAULT_URL,
+            busy: None,
+            busy_percent: None,
+            running: false,
+        });
+        // SetupStrip finds this entry by its first words.
+        assert!(s.missing[0].starts_with("the VelociDrone update"));
+        assert!(!s.ready);
     }
 
     #[test]

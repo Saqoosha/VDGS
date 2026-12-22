@@ -7,7 +7,7 @@
 #   vdgs-scene-<name>.zip  one capture: converted splats, collision, placement. The
 #                          capture's own licence travels inside it.
 #
-# The shader bundle can only be baked by Unity 2021.3.45f2 on Windows, so this reuses the
+# The shader bundle can only be baked by Unity 6000.3.26f1 on Windows, so this reuses the
 # one already deployed to the game box rather than trying to bake here.
 #
 #   bash tools/make-release.sh                       # mod only
@@ -76,15 +76,11 @@ else
   exit 1
 fi
 
-BUNDLE_BYTES=$(wc -c < "$STAGE/vdgs-mod/vdgs/vdgs-shaders")
-if [ "$BUNDLE_BYTES" -lt 1000000 ]; then
-  echo "shader bundle is only $BUNDLE_BYTES bytes - it was baked without D3D12 and every" >&2
-  echo "splat shader in it is unsupported. Re-bake before releasing." >&2
-  exit 1
-fi
+. "$ROOT/tools/_bundle.sh"
+check_bundle "$STAGE/vdgs-mod/vdgs/vdgs-shaders"
 # The digest, not just the length: a bundle from the wrong branch is the same size to
 # within a few hundred bytes, and the release is where that stops being recoverable.
-echo "   bundle ok: $BUNDLE_BYTES bytes, sha256 $(shasum -a 256 < "$STAGE/vdgs-mod/vdgs/vdgs-shaders" | cut -d' ' -f1)"
+echo "   sha256 $(shasum -a 256 < "$STAGE/vdgs-mod/vdgs/vdgs-shaders" | cut -d' ' -f1)"
 
 say "building the control UI"
 # The plugin serves this from <game>/vdgs/ui while the game runs. Without it the browser
@@ -110,8 +106,8 @@ Copy the two folders in here over your VelociDrone app folder, so that you end u
     <VelociDrone>/app/vdgs/vdgs-shaders
     <VelociDrone>/app/vdgs/ui/
 
-BepInEx 5.4.23.5 (win_x64) has to be installed first, and the game has to be started
-with -force-d3d12. Full instructions: docs/USAGE.md in the repository.
+BepInEx 5.4.23.6 (win_x64) has to be installed first. VelociDrone must be the Unity 6
+version (December 2026 or later). Full instructions: docs/USAGE.md in the repository.
 
 While the game is running, the mod is driven from a browser at http://localhost:8777/
 - that page is the vdgs/ui folder above. It is also reachable from another machine on
@@ -166,6 +162,13 @@ if [ -n "$SCENE" ]; then
   mkdir -p "$STAGE/scene/vdgs/$SCENE"
   cp "$SCENE_DIR"/*.bin "$SCENE_DIR"/meta.json "$STAGE/scene/vdgs/$SCENE/"
   [ -f "$SCENE_DIR/placement.json" ] && cp "$SCENE_DIR/placement.json" "$STAGE/scene/vdgs/$SCENE/"
+  # The gates and flags: capsules and boxes beside the ground mesh (tools/collision_pack.py).
+  # A converted folder is not mirrored at load, so a ply-frame file would hang upside down.
+  if [ -f "$SCENE_DIR/parts.json" ]; then
+    python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])).get("frame") != "unity")' "$SCENE_DIR/parts.json" \
+      || { echo "$SCENE_DIR/parts.json is not frame unity - pack it with collision_pack.py --mirror-y" >&2; exit 2; }
+    cp "$SCENE_DIR/parts.json" "$STAGE/scene/vdgs/$SCENE/"
+  fi
   # The captured sky rides inside the folder, not beside it: the companion installs,
   # updates and removes a capture as one folder, so a sibling file would never arrive,
   # would not be swapped on Update, and would outlive Remove.

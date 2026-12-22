@@ -58,6 +58,7 @@ public static class RenderSweep
     private static void Sweep(string sceneDir, string outDir, int steps, int size, float fov,
                               Vector3 from, Vector3 to, Vector3 fwd, string orbit)
     {
+        BenchPipeline.Use();
         bool isSog = sceneDir.EndsWith(".sog", System.StringComparison.OrdinalIgnoreCase)
             || File.Exists(Path.Combine(sceneDir, "lod-meta.json"))
             || (File.Exists(Path.Combine(sceneDir, "meta.json"))

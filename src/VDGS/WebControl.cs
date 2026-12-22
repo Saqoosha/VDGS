@@ -48,6 +48,7 @@ namespace VDGS
         internal Action<string, string> SetCollisionView;      // splat, off|solid|wire
         internal Action<string, string, float?, bool?> SetOrientation;  // splat, up, turn, mirror
         internal Action<string, float?, long?> SetLod;                  // splat, lodDetail, lodBudget
+        internal Action<bool> SetFastColour;
 
         internal string Url { get; private set; }
         internal string UiRoot { get; set; }
@@ -112,10 +113,18 @@ namespace VDGS
             // Require a JSON content type on writes. A cross-origin page cannot set one
             // without a preflight, and there is no CORS policy to satisfy, so this is
             // what stops any site the user happens to visit from driving this API.
+            // Only status may be read with GET: an <img> tag can send one from anywhere.
+            if (ctx.Request.HttpMethod != "POST" && path != "/api/status"
+                && path.StartsWith("/api/", StringComparison.Ordinal))
+            {
+                Respond(ctx, 405, "{\"error\":\"POST only\"}");
+                return;
+            }
             if (ctx.Request.HttpMethod == "POST")
             {
-                var ct = ctx.Request.ContentType ?? "";
-                if (ct.IndexOf("application/json", StringComparison.OrdinalIgnoreCase) < 0)
+                // The media type itself: "text/plain; x=application/json" needs no preflight.
+                var ct = (ctx.Request.ContentType ?? "").Split(';')[0].Trim();
+                if (!ct.Equals("application/json", StringComparison.OrdinalIgnoreCase))
                 {
                     Respond(ctx, 415, "{\"error\":\"Content-Type must be application/json\"}");
                     return;
@@ -206,6 +215,20 @@ namespace VDGS
                     }
                     var bName = splat; var bOn = on;
                     QueueOnMain(() => SetBlackout?.Invoke(bName, bOn));
+                    Respond(ctx, 200, "{\"ok\":true}");
+                    return;
+                }
+
+                case "/api/fastcolour":
+                {
+                    if (ctx.Request.HttpMethod != "POST")
+                    {
+                        Respond(ctx, 405, "{\"error\":\"POST only\"}");
+                        return;
+                    }
+                    var req = JsonConvert.DeserializeObject<Dictionary<string, object>>(ReadBody(ctx));
+                    bool on = req != null && req.TryGetValue("on", out var ov) && ov != null && Convert.ToBoolean(ov);
+                    QueueOnMain(() => SetFastColour?.Invoke(on));
                     Respond(ctx, 200, "{\"ok\":true}");
                     return;
                 }

@@ -1,0 +1,13 @@
+{
+  "name": "vdgs-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build"
+  },
+  "devDependencies": {
+    "cf": "^1.3.0",
+    "wrangler": "^4.176.2"
+  }
+}

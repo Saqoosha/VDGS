@@ -18,8 +18,7 @@ else.
 
 **It is the tool that ships the mod, and it asks four clicks of a person.** Fetching
 BepInEx, installing and removing the mod, downloading and installing a capture,
-registering a track in the game's database and binding it, launching with
-`-force-d3d12` — all of it happens here. **One app, Tauri 2 + Rust**, drawing the `web/`
+registering a track in the game's database and binding it, launching the game — all of it happens here. **One app, Tauri 2 + Rust**, drawing the `web/`
 React app (`companion.html`). Same theme, same components, same fonts as the in-game
 control UI, so that it **does not read as a different product**.
 
@@ -58,7 +57,7 @@ copied in at build time). Buttons say what they will actually do: `INSTALL MOD` 
 `REINSTALL MOD` / `UPDATE TO <version>` / `NO MOD PAYLOAD`. Nobody should have to press a
 button to find out what it does.
 
-**BepInEx is fetched rather than bundled** (and only when it is absent) — from the
+**BepInEx is fetched rather than bundled** (when it is absent, or on macOS another version) — from the
 upstream release, with URL, size and sha256 pinned. **"Install BepInEx first" was step one
 of every install and the step most often got wrong.** Unpack it one level too deep and
 **the game starts and nothing happens.**
@@ -200,10 +199,10 @@ page's links cannot disagree. R2 supports Range, so downloads stream and resume 
 dropped connection, and `immutable` gives them a long cache (a published name never changes
 contents).
 
-- **`wrangler` is already authenticated as `a@saqoo.sh`**
-  (`~/.wrangler/config/default.toml`), so `npx wrangler` just works. **The dashboard is not
-  needed** — the custom domain is attached through `routes` with `custom_domain: true` in
-  `wrangler.jsonc`
+- **`cf` is already authenticated as `a@saqoo.sh`.** The configuration is
+  `worker/cloudflare.config.ts`, with only the assets folder in `worker/wrangler.config.ts`.
+  Wrangler stays as a devDependency because it does the bundling. **The dashboard is not
+  needed** — the custom domain is attached through `domains`
 - **The saqoo.sh zone rejects `User-Agent: Python-urllib/*` with a 403.** curl gets 200 and
   so does the companion (`VDGSCompanion`). Set a UA when calling it from a script
 

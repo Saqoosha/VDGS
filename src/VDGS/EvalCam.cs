@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -12,12 +13,23 @@ namespace VDGS
     ///
     ///   { "pos": [x,y,z], "fwd": [x,y,z], "up": [x,y,z], "fov": 47.83, "black": true }
     ///
+    /// "record": { "poses": "path.json", "out": "rec", "warmup": 30 } plays a pose list
+    /// one pose per rendered frame and saves every frame, so a whole flight comes out in
+    /// the time the game takes to render it. Pose and screenshot land in the same frame
+    /// (pose set in Update, applied in beginCameraRendering, captured at the end of that frame), so
+    /// the images cannot drift behind the poses the way an outside capture loop does.
+    /// "poses" is a JSON array of { "pos", "fwd", "up", "name"? }; both paths are relative
+    /// to &lt;game&gt;/vdgs. "warmup" frames hold the first pose before recording starts,
+    /// for the sort and the spawn to settle. rec.done is written in "out" when finished.
+    /// "fov" and the renderer knobs are the top-level keys and apply to every pose; the
+    /// camera stays on the last pose afterwards, and "out" is not emptied first.
+    ///
     /// "black" clears to solid black and sets cullingMask to 0. The splats survive that
     /// because they are drawn from a CommandBuffer rather than by the culling pass, so
     /// what is left on screen is splats over black - the exact condition a WebGL viewer
     /// renders, which is what makes a pixel-for-pixel subtraction meaningful.
     ///
-    /// Applied in Camera.onPreCull, i.e. after the game's own camera scripts have moved the
+    /// Applied in beginCameraRendering, i.e. after the game's own camera scripts have moved the
     /// camera for the frame, so nothing has to be disabled to win.
     /// </summary>
     internal static class EvalCam
@@ -36,16 +48,25 @@ namespace VDGS
         private static float s_CullSlack = -1f;
         private static int s_DepthClip = -1;
         private static bool s_Pin;
+        // Recording: null when not recording.
+        private static JArray s_RecPoses;
+        private static string s_RecOut;
+        private static int s_RecIdx;
+
+        /// <summary>True while the black mode has emptied the camera's culling mask.</summary>
+        internal static bool EmptiedCamera => s_Active && s_Black;
 
         internal static void Init(string gameRoot)
         {
             s_Path = Path.Combine(gameRoot, "vdgs", "evalcam.json");
-            Camera.onPreCull += Apply;
+            UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering += (_, cam) => Apply(cam);
         }
 
         /// <summary>Call once per frame; re-reads the file when it appears or changes.</summary>
         internal static void Poll(float dt)
         {
+            if (s_Active && s_RecPoses != null) StepRecord();
+
             s_Timer += dt;
             if (s_Timer < 1f) return;
             s_Timer = 0f;
@@ -89,6 +110,20 @@ namespace VDGS
                 s_DropDegenerate = j["dropDegenerate"] != null ? ((bool)j["dropDegenerate"] ? 1 : 0) : -1;
                 s_CullSlack = j["cullCenterSlack"] != null ? (float)j["cullCenterSlack"] : -1f;
                 s_DepthClip = j["depthClip"] != null ? ((bool)j["depthClip"] ? 1 : 0) : -1;
+                s_RecPoses = null;
+                var rec = j["record"];
+                if (rec != null)
+                {
+                    var dir = Path.GetDirectoryName(s_Path);
+                    s_RecPoses = JArray.Parse(File.ReadAllText(Path.Combine(dir, (string)rec["poses"])));
+                    s_RecOut = Path.Combine(dir, rec["out"] != null ? (string)rec["out"] : "rec");
+                    Directory.CreateDirectory(s_RecOut);
+                    File.Delete(Path.Combine(s_RecOut, "rec.done"));
+                    s_RecIdx = -(rec["warmup"] != null ? (int)rec["warmup"] : 30);
+                    s_Pin = true;
+                    SetPose((JObject)s_RecPoses[0]);
+                    Probe.Write("evalcam: recording " + s_RecPoses.Count + " poses -> " + s_RecOut);
+                }
                 s_Active = true;
                 ApplyOverrides();
                 Probe.Write("evalcam: on pos=" + s_Pos + " fwd=" + s_Fwd + " up=" + s_Up
@@ -118,14 +153,69 @@ namespace VDGS
             }
         }
 
+        private static void SetPose(JObject p)
+        {
+            s_Pos = Vec(p["pos"]);
+            s_Fwd = Vec(p["fwd"]).normalized;
+            s_Up = Vec(p["up"]).normalized;
+        }
+
+        /// <summary>One pose per frame: set it for this frame's render and capture that render.</summary>
+        private static void StepRecord()
+        {
+            // Runs ahead of Poll's try, from Plugin.Update: a throw here would stop the
+            // rest of Update every frame, so a bad pose ends the recording instead.
+            try { StepRecordUnguarded(); }
+            catch (Exception e)
+            {
+                Probe.Write("evalcam: recording stopped at pose " + Math.Max(s_RecIdx, 0) + " - " + e.Message);
+                s_RecPoses = null;
+            }
+        }
+
+        private static void StepRecordUnguarded()
+        {
+            int i = Math.Max(s_RecIdx, 0);
+            if (i >= s_RecPoses.Count)
+            {
+                File.WriteAllText(Path.Combine(s_RecOut, "rec.done"), s_RecPoses.Count.ToString());
+                Probe.Write("evalcam: recorded " + s_RecPoses.Count + " frames");
+                s_RecPoses = null;
+                return;
+            }
+            var p = (JObject)s_RecPoses[i];
+            SetPose(p);
+            if (s_RecIdx >= 0)
+            {
+                string name = p["name"] != null ? (string)p["name"] : i.ToString("D5");
+                ScreenCapture.CaptureScreenshot(Path.Combine(s_RecOut, name + ".png"));
+            }
+            s_RecIdx++;
+        }
+
         private static Vector3 Vec(JToken t)
         {
             return new Vector3((float)t[0], (float)t[1], (float)t[2]);
         }
 
+        private struct Saved { public int Mask; public bool Post; }
+        private static readonly Dictionary<Camera, Saved> s_Saved = new Dictionary<Camera, Saved>();
+
+        /// <summary>A camera left with an empty mask gets no splat pass. The clear colour is WorldBlackout's to restore.</summary>
+        private static void Restore(Camera cam)
+        {
+            if (!s_Saved.TryGetValue(cam, out var was)) return;
+            s_Saved.Remove(cam);
+            cam.cullingMask = was.Mask;
+            var data = cam.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+            if (data != null) data.renderPostProcessing = was.Post;
+        }
+
         private static void Apply(Camera cam)
         {
-            if (!s_Active || cam == null) return;
+            if (cam == null) return;
+            if (!EmptiedCamera) Restore(cam);
+            if (!s_Active) return;
             // Only cameras that draw to the screen - not UI model cameras or reflections.
             if (cam.cameraType != CameraType.Game || cam.targetTexture != null) return;
             if (s_Pin)
@@ -136,6 +226,9 @@ namespace VDGS
             }
             if (s_Black)
             {
+                var data = cam.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+                if (!s_Saved.ContainsKey(cam))
+                    s_Saved[cam] = new Saved { Mask = cam.cullingMask, Post = data != null && data.renderPostProcessing };
                 cam.clearFlags = CameraClearFlags.SolidColor;
                 cam.backgroundColor = Color.black;
                 cam.cullingMask = 0;
@@ -147,8 +240,7 @@ namespace VDGS
                 // from the horizon - which reads exactly like the "fog" being hunted. A web
                 // viewer has no post stack at all, so it has to come off for the two images
                 // to be comparable.
-                var layer = cam.GetComponent<UnityEngine.Rendering.PostProcessing.PostProcessLayer>();
-                if (layer != null && layer.enabled) layer.enabled = false;
+                if (data != null) data.renderPostProcessing = false;
             }
         }
     }

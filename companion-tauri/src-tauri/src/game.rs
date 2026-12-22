@@ -60,6 +60,30 @@ pub fn is_game(app: &Path) -> bool {
     exe(app).is_file()
 }
 
+/// Whether this is a VelociDrone from before the December 2026 move to Unity 6 and URP.
+///
+/// The mod references URP, so it cannot load there. Asked as "assemblies present, URP not"
+/// so that a folder this cannot read is not reported as an old game.
+pub fn is_old_engine(app: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    let managed = app.join("Contents/Resources/Data/Managed");
+    #[cfg(windows)]
+    let managed = app.join("velocidrone_Data/Managed");
+    managed.join("UnityEngine.CoreModule.dll").is_file()
+        && !managed.join("Unity.RenderPipelines.Universal.Runtime.dll").is_file()
+}
+
+/// An older mod still works in the old game, and this one cannot load there.
+pub fn refuse_old_engine(app: &Path) -> Result<(), String> {
+    if is_old_engine(app) {
+        return Err(
+            "This mod needs the current VelociDrone. Run its launcher to update the game first."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 /// macOS: the `.app`'s parent (`Data/`) is GameRootPath.
 #[cfg(target_os = "macos")]
 pub fn root(app: &Path) -> PathBuf {
@@ -84,7 +108,7 @@ pub fn exe(app: &Path) -> PathBuf {
     win_exe(app)
 }
 
-/// macOS: doorstop dylib + preloader. (Official and patched look the same on disk.)
+/// macOS: doorstop dylib + preloader. (Old and new releases look the same on disk.)
 #[cfg(target_os = "macos")]
 pub fn has_bepinex(root: &Path) -> bool {
     root.join("libdoorstop.dylib").is_file()
@@ -320,6 +344,31 @@ pub fn bundled_mod_dir(resource_dir: &Path) -> Option<PathBuf> {
     }
 }
 
+/// True when `installed` is an older dotted version than `bundled`, with missing fields
+/// read as 0. A version that does not parse is never older, so it is left alone.
+pub fn mod_is_older(installed: &str, bundled: &str) -> bool {
+    fn parse(v: &str) -> Option<[u32; 4]> {
+        let mut out = [0; 4];
+        for (i, part) in v.split('.').enumerate() {
+            *out.get_mut(i)? = part.parse().ok()?;
+        }
+        Some(out)
+    }
+    match (parse(installed), parse(bundled)) {
+        (Some(a), Some(b)) => a < b,
+        _ => false,
+    }
+}
+
+/// An unreadable DLL counts as older: that is what an interrupted copy leaves.
+pub fn needs_mod_update(installed: Option<&str>, bundled: Option<&str>) -> bool {
+    match (installed, bundled) {
+        (_, None) => false,
+        (None, Some(_)) => true,
+        (Some(have), Some(want)) => mod_is_older(have, want),
+    }
+}
+
 pub fn bundled_mod_version(resource_dir: &Path) -> Option<String> {
     let dir = bundled_mod_dir(resource_dir)?;
     dll_file_version(&dir.join("BepInEx/plugins/VDGS.dll"))
@@ -395,7 +444,7 @@ pub fn scenes(root: &Path) -> Vec<SceneInfo> {
                 continue;
             }
             let mut bytes = 0u64;
-            for ext in [".ply", ".collision.bin", ".placement.json", ".sky.jpg"] {
+            for ext in [".ply", ".collision.bin", ".parts.json", ".placement.json", ".sky.jpg"] {
                 let p = vdgs.join(format!("{name}{ext}"));
                 if let Ok(meta) = fs::metadata(&p) {
                     bytes += meta.len();
@@ -794,7 +843,11 @@ pub fn install_bundled_mod(
     let mut copied = 0usize;
     let mut written: Vec<PathBuf> = Vec::new();
 
-    for file in list_files_recursive(&src)? {
+    // The DLL last: its version is what says the update finished, so a copy that fails
+    // partway leaves it older and the next Fly tries again.
+    let mut files = list_files_recursive(&src)?;
+    files.sort_by_key(|f| f.ends_with("BepInEx/plugins/VDGS.dll"));
+    for file in files {
         let relative = match file.strip_prefix(&src) {
             Ok(r) => r,
             Err(_) => continue,
@@ -971,7 +1024,7 @@ pub fn remove_capture(root: &Path, name: &str) -> io::Result<bool> {
         fs::remove_dir_all(&dir)?;
         removed = true;
     }
-    for ext in [".ply", ".collision.bin", ".placement.json", ".sky.jpg"] {
+    for ext in [".ply", ".collision.bin", ".parts.json", ".placement.json", ".sky.jpg"] {
         let p = vdgs.join(format!("{name}{ext}"));
         if p.is_file() {
             assert_inside(&vdgs, &p)?;
@@ -1041,6 +1094,23 @@ pub fn install_ply(root: &Path, ply: &Path) -> io::Result<String> {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
+
+    #[test]
+    fn old_engine_is_assemblies_without_urp() {
+        let app = tmp();
+        assert!(!is_old_engine(&app), "unreadable folder is not called old");
+        #[cfg(target_os = "macos")]
+        let managed = app.join("Contents/Resources/Data/Managed");
+        #[cfg(windows)]
+        let managed = app.join("velocidrone_Data/Managed");
+        fs::create_dir_all(&managed).unwrap();
+        fs::write(managed.join("UnityEngine.CoreModule.dll"), b"x").unwrap();
+        assert!(is_old_engine(&app));
+        assert!(refuse_old_engine(&app).is_err());
+        fs::write(managed.join("Unity.RenderPipelines.Universal.Runtime.dll"), b"x").unwrap();
+        assert!(refuse_old_engine(&app).is_ok());
+        assert!(!is_old_engine(&app));
+    }
 
     #[test]
     fn scenes_lists_dirs_and_plys_dir_wins() {
@@ -1252,6 +1322,24 @@ mod tests {
     }
 
     #[test]
+    fn mod_is_older_compares_numerically() {
+        assert!(mod_is_older("0.1.0.0", "2026.11.5.0"));
+        assert!(mod_is_older("2026.9.17.0", "2026.11.5.0"));
+        assert!(!mod_is_older("2026.11.5.0", "2026.11.5.0"));
+        assert!(!mod_is_older("2026.12.1.0", "2026.11.5.0"));
+        assert!(!mod_is_older("dev", "2026.11.5.0"));
+        assert!(!mod_is_older("2026.11.5", "2026.11.5.0"));
+    }
+
+    #[test]
+    fn needs_mod_update_treats_a_broken_dll_as_older() {
+        assert!(needs_mod_update(None, Some("2026.11.5.0")));
+        assert!(needs_mod_update(Some("0.1.0.0"), Some("2026.11.5.0")));
+        assert!(!needs_mod_update(Some("2026.11.5.0"), Some("2026.11.5.0")));
+        assert!(!needs_mod_update(None, None));
+    }
+
+    #[test]
     fn installed_mod_version_none_for_non_pe_dll() {
         let root = tmp();
         let dll = root.join("BepInEx/plugins/VDGS.dll");
@@ -1360,7 +1448,7 @@ mod tests {
         let root = tmp();
         let vdgs = root.join("vdgs");
         std::fs::create_dir_all(&vdgs).unwrap();
-        for f in ["a.ply", "a.collision.bin", "a.placement.json", "a.sky.jpg", "b.ply", "b.sky.jpg"] {
+        for f in ["a.ply", "a.collision.bin", "a.parts.json", "a.placement.json", "a.sky.jpg", "b.ply", "b.sky.jpg"] {
             std::fs::write(vdgs.join(f), b"x").unwrap();
         }
         assert!(remove_capture(&root, "a").unwrap());
@@ -1368,6 +1456,7 @@ mod tests {
         assert!(!vdgs.join("a.collision.bin").exists());
         assert!(!vdgs.join("a.placement.json").exists());
         // A sky left behind would come back on the next capture that takes the name.
+        assert!(!vdgs.join("a.parts.json").exists());
         assert!(!vdgs.join("a.sky.jpg").exists());
         assert!(vdgs.join("b.ply").exists());
         assert!(vdgs.join("b.sky.jpg").exists());

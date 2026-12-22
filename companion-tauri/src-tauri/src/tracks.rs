@@ -147,9 +147,8 @@ pub fn list(db: &Path) -> rusqlite::Result<Vec<Track>> {
 /// Whether VelociDrone's True Lens setting is on.
 ///
 /// None means we do not know (db missing, unreadable, or no such row) — that must NOT be
-/// shown as a warning. With it on the mod draws every capture and none of it reaches the
-/// screen; every log says success and the sky is empty, so a note on the website is
-/// useless. Related rows (true_lens_size, true_lens_quality) exist; match the exact name
+/// shown as a warning. With it on a capture is drawn once per extra camera, so the frame
+/// rate drops. Related rows (true_lens_size, true_lens_quality) exist; match the exact name
 /// only.
 pub fn true_lens_on(db: &Path) -> Option<bool> {
     let c = open_ro(db).ok()?;

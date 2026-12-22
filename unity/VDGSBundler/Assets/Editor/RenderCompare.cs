@@ -64,6 +64,7 @@ public static class RenderCompare
     private static void Render(string sceneDir, string outFile, int size,
                                Vector3 pos, Vector3 fwd, Vector3 up, float fov, int cull)
     {
+        BenchPipeline.Use();
         // A .ply goes through the runtime loader, a directory through the on-disk one.
         // -vdgsPlyNoMirror keeps the loader's transform identical to the offline
         // converter's, which is how the two are compared. Both arms honour it: comparing a

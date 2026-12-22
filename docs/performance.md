@@ -37,7 +37,7 @@ free on unified memory and **dominant across PCIe**: an empty frame measured 17.
 the RTX 3060 — slower than drawing two million splats. **Reading a single pixel syncs just
 as hard** and transfers four bytes.
 
-### Breakdown
+### Breakdown (M1 Max, before culling — do not judge the RTX 3060 by it; see performance.ja.md)
 
 | Component | How it was isolated | Measured | Share |
 |---|---|---:|---:|
@@ -83,13 +83,37 @@ each. Every pixel identical.**
 
 1. `CSCalcDistances` tests each splat against the clip-space frustum. **This is where it
    belongs, because this is where draw order is decided**
-2. A culled splat gets **the maximum sort key**. The sort is ascending, so it parks past
-   everything visible
-3. `DrawProceduralIndirect` draws only the visible count, accumulated **one atomic per
-   wave** — three million contended increments would cost more than the cull saves
+2. With levels of detail, a culled splat gets **the maximum sort key** and parks past
+   everything visible. Without levels, only the visible splats are gathered and sorted:
+   0.38 ms (6.7%) faster on average over 12 views on the RTX 3060
+3. `DrawProceduralIndirect` draws only the visible count
 
-That removes it from the rasteriser and from `CSCalcViewData`'s useful work without a
-separate compaction pass.
+**It does not remove it from `CSCalcViewData` by itself.** That kernel walks every splat in
+splat order, not draw order, so culled splats used to pay for the loads, the covariance and
+the SH anyway. It now exits early through `SplatCulled`, the same test the distance pass
+uses, and only splats that pass the footprint test read colour and SH
+(`LoadSplatGeometry` / `LoadSplatShading`). The LOD kernel has sorted keys, so it stops at
+the visible count.
+
+```
+RTX 3060, 1024², 2026-11-04                      before      after
+FDF-2026-R6b (2.99M, inside view)               8.71 ms     6.76 ms
+JDL-2026-R6 (2.99M, inside view)                4.49 ms     3.75 ms
+7a7bfaea (LOD, 17.3M resident, inside view)     9.50 ms     9.13 ms
+FDF-2026-R6b (whole-scene view)                10.73 ms    10.24 ms
+JDL-2026-R6 (whole-scene view)                 12.76 ms    12.41 ms
+```
+
+FDF and JDL matched by PNG hash across 4 views. LOD varies by 2.5% of pixels even with
+identical code, because the atomic in `CSCompactActive` reorders the keys each run, so the
+check there was that the before/after difference is the same size as that variation. Metal
+(M1 Max, JDL-2026-R6) also differed by 0 pixels.
+
+In the game (2560×1440, FDF-2026-R6b, same pose pinned with `evalcam`) the fps does not move.
+Both builds sit at 106.3 fps, which is display pacing (1.5 × the 6.27 ms refresh). What can be
+compared is GPU load at that equal fps: measured new, old, new, utilisation went
+78.5% → 89.5% → 79.0% and power 136.6 W → 149.7 W → 137.9 W. **If two builds agree to four
+digits, the number is showing the sync, not the speed.**
 
 #### The margin comes from each splat's own size
 
@@ -270,14 +294,18 @@ touches with a conservative rectangle. Tightening that costs nothing in image qu
 **The shared key is opacity-aware bounds** — cut the ellipse where α falls below a
 threshold rather than at a fixed σ.
 
-**Our shader emits a fixed-size quad (`quadPos *= 2`) regardless of opacity**, so the room
-is there. But pixel work measures 6% of the frame: unlike the CUDA reference, **our
-bottleneck is not rasterisation**, so this family is capped low.
+### Closing opaque pixels, and shrinking faint quads (shipped)
+
+Our quads shrink to where a splat falls under 1/255. Visible splats are drawn front to back
+in 8 batches, and pixels that are already opaque are closed in between. On the RTX 3060 at
+720p that takes 17% off the frame without levels of detail, with no visible change, because overdraw is the largest cost
+there. `FastColour` (off by default) blends in 8 bits and brings it to 28%, with slight
+rounding. On an M1 Max it is 4–34% faster at 1440p, between 10% faster and 19% slower at 720p,
+and `FastColour` mostly costs time.
 
 ### Dropping the global sort
 
-The reference keeps a sorted list per tile; we run **one global sort over every splat**.
-Sorting measures 6%, so fixing it cannot return much.
+The reference keeps a sorted list per tile; we run **one global sort over the visible splats**.
 
 - [Hybrid Transparency](https://arxiv.org/pdf/2410.08129) — perspective-correct blending
   without a full sort
@@ -293,8 +321,8 @@ CLAUDE.md ("Streamed SOG と LOD"); the design is
 docs/superpowers/specs/2026-09-17-ssog-lod-design.md.
 
 Selection is apparent-size bands + a splat budget + hysteresis (`LodSelector`). Unselected splats
-are compacted out of the sort-key buffer entirely (`CSCompactActive`), so the distance pass, the
-sort and the view pass all run over `_SortCount`, and **an unselected splat does not pay the
+are compacted out of the sort-key buffer entirely (`CSCompactActive`), so the distance pass and
+the sort run over `_SortCount`, the view pass works only on the visible part of it, and **an unselected splat does not pay the
 per-splat fixed cost that is 87% of the frame.**
 
 ### Measured (RTX 3060, editor under D3D12, 1024², camera inside the scene, 2026-09-17)
@@ -366,15 +394,15 @@ is 1.92M at 8.24 ms; drjohnson is 3.18M at 8.80 ms on High; in-game, 3M is rough
 |---|---|---|---|---|
 | 1 | frustum culling + indirect draw | lossless | 10.7%, view-dependent | **shipped** |
 | 2 | the High format tier | most faithful | 37% against Float32 | **default** |
-| 3 | opacity-aware quad shrinking | lossless | small; pixel work is 6% | no |
-| 4 | sorting less often | more popping | 6% ceiling | no |
+| 3 | closing opaque pixels + quad shrinking | no visible change | 17% on the RTX 3060 at 720p, without LOD | **shipped** |
+| 4 | sorting less often | more popping | 0.5–1.1 ms of sorting left on the RTX 3060 | no |
 | 5 | LOD (Streamed SOG) | far field only | 23.1 → 10.9 ms on the RTX 3060 (2.98M drawn of 17.3M resident) | **done** (sorting the resident rest and load time unsolved) |
 | 6 | pruning | lossy | linear in what is cut | out of scope |
 
 ## How to measure
 
 ```bash
-UNITY=/Applications/Unity/Hub/Editor/2021.3.45f2/Unity.app/Contents/MacOS/Unity
+UNITY=/Applications/Unity/Hub/Editor/6000.3.26f1/Unity.app/Contents/MacOS/Unity
 "$UNITY" -batchmode -quit -projectPath unity/VDGSBundler -executeMethod RenderBench.Run \
   -vdgsScene "$PWD/build/splats/<name>" -vdgsSize 1024 -vdgsFrames 120 -logFile - | grep BENCH
 ```

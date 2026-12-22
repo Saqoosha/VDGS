@@ -14,12 +14,11 @@ VelociDrone の中に 3D Gaussian Splatting シーンを表示する mod。
 
 [最新リリース](https://github.com/Saqoosha/VDGS/releases/latest)から
 **vdgs-companion** を落として起動する。VelociDrone を見つけ、mod を入れ、キャプチャと
-コースを取ってきて、シェーダーが要求するフラグ付きでゲームを起動する — **4 クリック**で、
+コースを取ってきて、ゲームを起動する — **4 クリック**で、
 このリポジトリを clone する必要は無い。
 
-要るのは Windows の VelociDrone 1.16.0 と、D3D12 が動く GPU。mod は必ず
-`-force-d3d12` で起動する（ソートの compute が SM6 の wave intrinsics を使うので、
-無いとシェーダーが unsupported として焼かれる）。**キャプチャはここではなくアプリの中から**
+要るのは 2026 年 12 月のアップデート（Unity 6）以降の VelociDrone（ゲーム付属のランチャーから
+一度起動すると更新される）と、Windows なら D3D12 が動く GPU、Mac なら Apple Silicon。**キャプチャはここではなくアプリの中から**
 落とす — 1 本で数百 MB あるため。手順は [docs/USAGE.ja.md](docs/USAGE.ja.md)。
 
 ## 動作実績
@@ -49,7 +48,7 @@ SH のパッキングと視錐台カリングで、どちらも**画質を落と
 紐付けたトラックでだけ出て、それ以外では出ない。
 
 描画部分は [aras-p/UnityGaussianSplatting](https://github.com/aras-p/UnityGaussianSplatting)（MIT）
-の移植。編集機能・URP/HDRP パス・Burst 依存を落として、注入環境で動く形にしてある。
+の移植。編集機能と Burst 依存を落として注入環境で動く形にし、URP の描画パスから描いている。
 
 ## ドキュメント
 
@@ -68,13 +67,13 @@ SH のパッキングと視錐台カリングで、どちらも**画質を落と
 
 ## 必要なもの
 
-- VelociDrone（Unity 2021.3.45f2 ビルド）
-- **D3D12 対応 GPU** — splat のソートが Shader Model 6 の wave intrinsics を要求するため、
-  DX11 では動かない。ゲームは `-force-d3d12` で起動する
-- BepInEx 5.4.23.5 (win_x64)
+- VelociDrone（Unity 6000.3.26f1 ビルド。2026 年 12 月のアップデート以降）
+- Windows では **D3D12 対応 GPU** — splat のソートが Shader Model 6 の wave intrinsics を
+  要求するため、DX11 では動かない。ゲームは既定で D3D12 を使う
+- BepInEx 5.4.23.6
 
-mod をビルドするには、シェーダーバンドル用に **Windows 上の** Unity 2021.3.45f2 が要る
-（macOS では D3D 向けシェーダーをコンパイルできない）。**キャプチャを足すだけなら何も要らない** —
+mod をビルドするには、シェーダーバンドル用に Unity 6000.3 が要る。D3D12 版は **Windows 上で**
+焼く（macOS では D3D 向けシェーダーをコンパイルできない）。**キャプチャを足すだけなら何も要らない** —
 `.ply` を置くだけ。
 
 ## 注意

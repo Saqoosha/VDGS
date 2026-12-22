@@ -15,7 +15,7 @@
 ---
 
 **mod を配る道具で、人がやることは 4 クリックだけ。** BepInEx の取得、mod の導入・削除、
-キャプチャのダウンロードと導入、トラックの DB 登録と紐付け、`-force-d3d12` 付きの起動 —
+キャプチャのダウンロードと導入、トラックの DB 登録と紐付け、ゲームの起動 —
 全部これで済む。**Tauri 2 + Rust の 1 本**で、中身は `web/` の React を描いている
 （`companion.html`）。操作 UI と同じテーマ・同じコンポーネント・同じフォントで、
 **別製品に見せない**ため。
@@ -51,7 +51,7 @@ payload が 23 本、元は 5 本だった。全部 zip に入り、利用者の
 バンドル）。ボタンは自分の仕事を名乗る — `INSTALL MOD` / `REINSTALL MOD` /
 `UPDATE TO <版>` / `NO MOD PAYLOAD`。**押してみないと分からない、をやらせない**ため。
 
-**BepInEx も自分で取ってくる**（無いときだけ）。同梱ではなく本家リリースから、URL・サイズ・
+**BepInEx も自分で取ってくる**（無いとき。Mac では版が違うときも）。同梱ではなく本家リリースから、URL・サイズ・
 sha256 を固定して。**「先に BepInEx を入れて」は全インストールの第 1 手で、いちばん間違えやすい手順だった。**
 1 階層深く展開すると、**ゲームは起動して、何も起きない**。
 
@@ -135,8 +135,8 @@ sha256 を固定して。**「先に BepInEx を入れて」は全インスト�
 
 | 変数 | どの機械 | 何をする |
 |---|---|---|
-| `VDGS_HOST` | ゲーム機 | VelociDrone と Unity。D3D12 シェーダーを焼く。**Rust は無い** |
-| `VDGS_WIN_BUILD_HOST` | ビルド機 | Rust（`x86_64-pc-windows-msvc`）+ VS のリンカ + `cargo-tauri` |
+| `VDGS_HOST` | ゲーム機 | VelociDrone と Unity。D3D12 シェーダーを焼く |
+| `VDGS_WIN_BUILD_HOST` | ビルド機 | Rust（`x86_64-pc-windows-msvc`）+ VS のリンカ + `cargo-tauri`。ゲーム機と同じ機械でもよい。PowerShell 7 が無ければ `VDGS_WIN_BUILD_SHELL=powershell` |
 
 出すのは**素の exe を zip**（`--no-bundle`）で、`VDGS.exe` と `resources/` の 2 つ。名前も
 形も C# 版と同じなので、`make-catalog.sh` から下は何も変わらない。**`resources/` を入れ忘れると
@@ -209,34 +209,9 @@ build metadata にする：
 **`publish.sh` は R2 に上げてから deploy する。**
 逆にすると、**まだ無いファイルを指すリストを必ず一度公開する**ことになる。
 
-**`publish.sh` は live の DVR ビューアを守ってから deploy する。** deploy はサイトを丸ごと
-置き換え、`/dvr/<name>/` のページもその中にある。ページの出どころはこのチェックアウトの
-`build/dvr-viewer/<name>` で、**最後にこのチェックアウトで `publish-dvr-viewer.sh` を回した時点の写し**
-でしかない。別のチェックアウトから新しい版を上げていると、キャプチャの公開が**古い版に巻き戻し**、
-写しが無ければ**消す**。エラーは出ない。2026-09-23 に本体の写しが 09-22 版のまま live が新しく、
-公開の直前で気づいた。
-
-`tools/check_live_viewers.py` が R2 の `dvr/<name>/data/` から live の一覧を取り、各 `index.html` と、
-それが**直接**名指す資産が手元に揃っているかを確かめ（JS が後から読むものまでは追わない。いまの
-viewer は JS 1 本）、違えば**何も上げる前に**止まる。アップロードは数分
-かかるので、**deploy の直前にもう一度**確かめる。比べる相手は deploy 先の `VDGS_BASE_URL`（既定
-`https://vdgs.saqoo.sh`）で、カタログの URL の host ではない —— 別の base URL で組んだカタログだと
-全 viewer が 404 になり「live じゃない」と読んでしまう。直すのは `bash tools/pull-dvr-viewer.sh <name>`（live のページと
-それが名指す資産を写し取る）→ `make-catalog.sh` のやり直し。わざと変えるときは `VDGS_VIEWER_CHANGE=<name>`。
-
-**`publish-dvr-viewer.sh` も同じ置き換え方をする。** 変えたいのは `dvr/<name>/` だけなのに、
-deploy はこのチェックアウトのサイト丸ごと —— カタログ、トップページ、他の viewer —— を出す。
-サイトを別の時点で組んだチェックアウトからだと**カタログを巻き戻し**、
-手元に無いファイルは**live から消す**。2026-09-23 に別のセッションがこれを理由に実行を控えた。`tools/check_live_site.py` が
-サイト直下の全ファイル（`catalog.json` はバイト単位、ページはビーコンを除く）とトップが名指す資産を、
-`check_live_viewers.py` が今上げる `<name>` 以外の viewer —— R2 にデータがあるものと手元にフォルダが
-あるものの両方 —— を確かめる。**live に無いものが手元にあれば「増える」として止める。** 確認はビルドの
-**前**（止まっても手元の写しは元のまま）と、`.sog` を上げ終えた deploy の直前の 2 回。2 回目で止まったら、
-**データはもう上がっていて live のページがそれを読んでいる**ので、直してもう一度走らせる。live を読む部分は `tools/_live.py` に 1 つだけ置いてある。
-
-**deploy は Worker のコードも上げる。** `wrangler deploy` はサイトと一緒に `worker/`（`/scene/`・
-`/track/`・`/app/`・`/dvr/<name>/data/` を R2 に振り分けるルーティング）を出すので、古いか未マージの
-ブランチから上げると**ルーティングを巻き戻す** —— b422d88 より前なら全 viewer のデータが 404 になる。
+**deploy は Worker のコードも上げる。** `cf deploy` はサイトと一緒に `worker/`（`/scene/`・
+`/track/`・`/app/` を R2 に、`/dvr/` を ghostline に振り分けるルーティング）を出すので、古いか未マージの
+ブランチから上げると**ルーティングを巻き戻す**。
 live の Worker がどのコミットから来たかは読み戻せないので、`tools/check_worker_source.sh` が
 **`origin/master` を正とし**、`worker/` が 1 バイトでも違えば（未コミット・未追跡を含む）両方の公開スクリプトを
 止める。わざと上げるときは `VDGS_WORKER_CHANGE=1`。
@@ -295,8 +270,7 @@ metadata として刻み、次回はそれと突き合わせる。同じ日の c
 |---|---|
 | `/`, `/assets/*`, `/catalog.json` | 静的アセット（`build/release/site`） |
 | `/scene/*`, `/track/*`, `/app/*` | R2 バケット `vdgs`（`build/release/files`） |
-| `/dvr/<name>/` | DVR ビューアのページ（静的アセット。`tools/publish-dvr-viewer.sh` が `viewer/` を `base: /dvr/<name>/` で焼いて `build/dvr-viewer/<name>` に置き、`make-catalog.sh` の `rm -rf` 後も戻す） |
-| `/dvr/<name>/data/*` | 同じ R2（`dvr/<name>/data/`：SOG 2 本、ピンホール動画、姿勢 3 組、`marks.json`。スキャンの代理動画は出さない） |
+| `/dvr/*` | https://ghostline.saqoo.sh へ 301（DVR ビューアは別 repo の Saqoosha/ghostline に移った。データは同じ R2 の `dvr/` のまま） |
 
 **分けている理由はサイズだけ** — デプロイは 1 ファイル 25 MiB 上限、キャプチャは数百 MB。
 viewer の `vite build` は `public/` を丸ごと dist に写すので、`public/data`（データへのシンボリックリンク）が
@@ -305,9 +279,9 @@ viewer の `vite build` は `public/` を丸ごと dist に写すので、`publi
 R2 は Range 対応で streaming（回線が切れても再開できる）、`immutable` で長期キャッシュ
 （公開ファイルは同じ名前で中身が変わらない）。
 
-- **`wrangler` は `a@saqoo.sh` で認証済み**（`~/.wrangler/config/default.toml`）。
-  `npx wrangler` でそのまま使える。**ダッシュボードは要らない** — カスタムドメインは
-  `wrangler.jsonc` の `routes` に `custom_domain: true` で付く
+- **`cf` は `a@saqoo.sh` で認証済み。** 設定は `worker/cloudflare.config.ts`（assets の場所だけ
+  `worker/wrangler.config.ts`）。バンドルは Wrangler が裏で作るので devDependency に残してある。
+  **ダッシュボードは要らない** — カスタムドメインは `domains` で付く
 - **saqoo.sh のゾーンは `User-Agent: Python-urllib/*` を 403 で弾く。** curl も
   companion（`VDGSCompanion`）も 200。スクリプトから叩くときは UA を変える
 

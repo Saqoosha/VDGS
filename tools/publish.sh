@@ -32,6 +32,9 @@ say() { printf '\n== %s ==\n' "$1"; }
 command -v rclone >/dev/null || { echo "rclone is not installed" >&2; exit 1; }
 rclone listremotes 2>/dev/null | grep -qx "$REMOTE:" || {
   echo "rclone has no '$REMOTE:' remote - add one for R2, or set VDGS_R2_REMOTE" >&2; exit 1; }
+command -v bun >/dev/null || { echo "bun is not installed" >&2; exit 1; }
+# Here, not beside the deploy: a failed install must stop before anything is uploaded.
+( cd "$ROOT/worker" && bun install --frozen-lockfile )
 
 # ------------------------------------------------------------------ credentials
 # The mount is a FIFO 1Password refills on every open, so this reads like a file and
@@ -64,6 +67,10 @@ unset AK SK
 # be - so rclone's habit of confirming a bucket exists by trying to create it comes back
 # 403. Skipping that check is the fix; widening the token is not.
 RC=(rclone --s3-no-check-bucket)
+
+# Only what a catalog can name. --metadata costs one request per object, and the bucket
+# also holds ghostline's dvr/, which took a listing past ten minutes.
+LIST=(--include '/scene/**' --include '/app/**' --include '/track/**')
 
 # ------------------------------------------------------------------ what is being sent
 # Only what the catalog names. Sending everything under files/ meant re-uploading captures
@@ -106,7 +113,7 @@ say "asking the bucket what is already there"
 # Listed once, as JSON, and parsed rather than pattern-matched: a key with a space in it
 # truncates under awk. A listing that fails must not read as an empty bucket either - that
 # would make every check below pass by having nothing to check.
-"${RC[@]}" lsjson --recursive --metadata "$REMOTE:$BUCKET" > "$TMP/remote.json" || {
+"${RC[@]}" lsjson --recursive --metadata "${LIST[@]}" "$REMOTE:$BUCKET" > "$TMP/remote.json" || {
   echo "   could not list $REMOTE:$BUCKET - refusing to publish blind" >&2; exit 1; }
 
 # Each object carries the sha256 it was uploaded with, so "is this already published" is
@@ -154,12 +161,7 @@ done < "$TMP/plan.tsv"
   echo "   advertises the new digest. Rebuild under a new version instead." >&2
   exit 1; }
 
-say "checking the DVR viewers this deploy would replace"
-# The deploy below replaces the site whole, DVR viewer pages included, and those come from
-# this checkout's build/dvr-viewer - a copy that can be older than what is live, or missing.
-# Checked before any upload, so a refusal costs nothing and a rerun after the fix skips
-# whatever was already sent.
-python3 "$ROOT/tools/check_live_viewers.py" "$TMP/remote.json" "$SITE"
+say "checking the Worker this deploy would ship"
 # The deploy ships this checkout's Worker too - the routing to R2 - not only the site.
 bash "$ROOT/tools/check_worker_source.sh"
 
@@ -184,7 +186,7 @@ done < "$TMP/plan.tsv"
 say "confirming every named object is in the bucket"
 # The deploy below publishes the list. Anything missing here would be a live link to a
 # 404, so this is the last point at which that is still cheap to find.
-"${RC[@]}" lsjson --recursive --metadata "$REMOTE:$BUCKET" > "$TMP/after.json" || {
+"${RC[@]}" lsjson --recursive --metadata "${LIST[@]}" "$REMOTE:$BUCKET" > "$TMP/after.json" || {
   echo "   could not re-list $REMOTE:$BUCKET" >&2; exit 1; }
 python3 - "$TMP/after.json" "$TMP/keys.tsv" <<'PY' || exit 1
 import json, sys
@@ -211,19 +213,14 @@ sys.exit(bad)
 PY
 echo "   all present"
 
-say "checking the DVR viewers again, just before the deploy"
-# Again because the uploads above can take many minutes, and a viewer published from
-# another checkout in that time would be reverted by the deploy all the same.
-python3 "$ROOT/tools/check_live_viewers.py" "$TMP/after.json" "$SITE"
-
 # Again: a change to worker/ merged during the uploads would otherwise be reverted.
 bash "$ROOT/tools/check_worker_source.sh"
 
 say "site and catalog"
-# The R2 keys go no further. wrangler authenticates as its own OAuth session and has no
-# use for a bucket write token, and neither does anything npx drags in behind it.
+# The R2 keys go no further. cf authenticates as its own OAuth session and has no
+# use for a bucket write token, and neither does anything its packages drag in.
 unset "$AK_VAR" "$SK_VAR"
-( cd "$ROOT/worker" && npx wrangler deploy )
+( cd "$ROOT/worker" && bunx cf deploy )
 
 say "done"
 echo "check it:  curl -sS -A VDGSCompanion https://vdgs.saqoo.sh/catalog.json | head -3"

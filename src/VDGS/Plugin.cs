@@ -46,6 +46,7 @@ namespace VDGS
         private PerfLog m_Perf;
 
         private TrackBindings m_Bindings;
+        private BepInEx.Configuration.ConfigEntry<bool> m_FastColour;
         private string m_CurrentTrack;
         private bool m_SaidCannotDraw;
         private float m_TrackPollTimer;
@@ -70,6 +71,10 @@ namespace VDGS
 
             Log.LogInfo("VDGS injected. Probe log: " + Probe.LogPath);
             Probe.Write("Awake");
+
+            m_FastColour = Config.Bind("Render", "FastColour", false,
+                "Blend splats in 8 bits instead of half float: faster on NVIDIA, slightly darker and grainier.");
+            SplatRenderer.FastColour = m_FastColour.Value;
 
             LoadShaders();
             StartWebControl();
@@ -104,6 +109,7 @@ namespace VDGS
                     SetCollisionView = ApplyCollisionView,
                     SetOrientation = ApplyOrientation,
                     SetLod = ApplyLod,
+                    SetFastColour = on => { SplatRenderer.FastColour = on; m_FastColour.Value = on; },
                 };
                 if (!m_Web.Start(WebControl.kDefaultPort, report))
                 {
@@ -179,6 +185,7 @@ namespace VDGS
             {
                 { "track", m_CurrentTrack },
                 { "loaded", loaded },
+                { "fastColour", SplatRenderer.FastColour },
                 { "available", available },
                 { "bindings", m_Bindings.All() },
             };
@@ -248,6 +255,10 @@ namespace VDGS
             }
         }
 
+        private static string CannotDrawReason => ShaderBundle.Loaded
+            ? "splat shaders are unsupported here - on Windows the game must run on Direct3D 12"
+            : "vdgs-shaders is missing or older than VDGS.dll - reinstall the mod";
+
         /// <summary>Shows exactly one splat scene, or none when name is null/empty.</summary>
         private void ShowOnly(string name)
         {
@@ -256,6 +267,12 @@ namespace VDGS
             var log = new StringBuilder();
             log.AppendLine("======== show '" + (name ?? "none") + "' @ "
                            + DateTime.Now.ToString("HH:mm:ss") + " ========");
+
+            if (!string.IsNullOrEmpty(name) && !ShaderBundle.CanDraw)
+            {
+                log.AppendLine("  " + CannotDrawReason + " - not loading any capture");
+                name = null;
+            }
 
             foreach (var s in m_Scenes)
             {
@@ -432,24 +449,9 @@ namespace VDGS
                 }
             }
 
-            // Post-process volumes are often created after the scene finishes loading, so
-            // a single pass here finds nothing. Sweep a few times over the next seconds.
-            StartCoroutine(SweepAutoExposure());
-
             // Spawning is driven entirely by which track is loaded (see PollTrack), not
             // by which Unity scene it happens to sit on. A scenery hosts many tracks, so
             // a scene-level filter would show a capture on every track sharing that map.
-        }
-
-        private System.Collections.IEnumerator SweepAutoExposure()
-        {
-            var report = new StringBuilder();
-            for (int i = 0; i < 6; i++)
-            {
-                PostProcessFix.DisableAutoExposure(report);
-                yield return new WaitForSeconds(2f);
-            }
-            try { File.AppendAllText(Probe.LogPath, report.ToString()); } catch { }
         }
 
         /// <summary>
@@ -544,6 +546,7 @@ namespace VDGS
                         lod = lod == null ? one : lod + "," + one;
                     }
                 }
+                if (spawned > 0 && SplatRenderer.FastColour) shown += " (fast colour)";
                 m_Perf.Tick(splats, spawned, shown, lod);
             }
         }
@@ -732,8 +735,7 @@ namespace VDGS
         /// <summary>Spawns exactly the splats bound to this track; despawns the rest.</summary>
         private void ApplyTrackBinding(string track, StringBuilder log)
         {
-            // Nothing on this machine can draw a capture - the game was started without
-            // -force-d3d12, so the splat shader baked as unsupported. Spawning anyway
+            // Nothing on this machine can draw a capture. Spawning anyway
             // reads the whole capture into memory and pins it, a hundred megabytes and a
             // multi-second stall per track change, to show nothing. Said once rather than
             // per track, because it will not change while the game is running.
@@ -742,9 +744,8 @@ namespace VDGS
                 if (!m_SaidCannotDraw)
                 {
                     m_SaidCannotDraw = true;
-                    Log.LogInfo("splat shaders are unsupported here - captures stay unloaded. " +
-                                "Start the game with -force-d3d12 to see them.");
-                    log.AppendLine("  shaders unsupported - not loading any capture");
+                    Log.LogInfo(CannotDrawReason + ". Captures stay unloaded.");
+                    log.AppendLine("  " + CannotDrawReason + " - not loading any capture");
                 }
                 return;
             }

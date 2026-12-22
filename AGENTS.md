@@ -6,7 +6,7 @@ VelociDrone に 3D Gaussian Splatting シーンを読み込む mod。BepInEx プ
 ## 状態
 
 **実データで動作確認済み。Windows と macOS の両方。** 3 シーン同時（計 117 万 splats）を
-RTX 3060 で描画してクラッシュなし。ドローン機体との前後関係も半透明ブレンドも破綻しない。
+RTX 3060 で描画してクラッシュなし。ドローンの機体の本体との前後関係も半透明ブレンドも破綻しない。
 配布まで通っていて、まっさらな機械から 4 クリックで飛べる（「配布は companion アプリ」）。
 公開先は https://vdgs.saqoo.sh で、**両 OS の companion が並んでいる**。
 
@@ -18,14 +18,19 @@ compute 'SplatUtilities'                   supported=True
 
 ### 性能の要点（数字と導出は docs/performance.ja.md）
 
-**フレームの 87% は splat ごとの固定コスト。** 射影・2D 共分散・SH 評価が splat 1 つに
-つき 1 スレッド走る。帯域は 7%、ソートは 6%、画素の仕事は 6%。**「バイト/splat を減らせば
+**M1 Max ではフレームの 87% が splat ごとの固定コスト。RTX 3060 の判断には使わない** —
+3060 ではソートが 14〜40% あった（見える splat だけのソートを入れる前）。**「バイト/splat を減らせば
 速くなる」は一度そう結論して外した** — 3 シーンの実機値に当てはめたのが誤りで、同一
 ジオメトリで SH だけ 5.1 倍減らす統制比較を取ったら 6.5% しか動かなかった。
 
-効いた手は 2 つ。どちらも品質を落とさない：
+効いた手。`FastColour` 以外は画がほぼ変わらない：
 
 - **視錐台カリング**（`m_FrustumCulling`、既定 on）— 内部視点で 10.7% 減、ピクセル完全一致
+- **culled な splat を view パスでも飛ばす**（`SplatCulled`）— FDF の内部視点で
+  `8.71 ms` → `6.76 ms`、ピクセル完全一致。距離パスの判定を変えたら view パスも同じ関数を通る
+- **見える splat だけをソートする**（LOD 無し）— 12 視点の平均で 0.38 ms（6.7%）減
+- **不透明になった画素を閉じる・薄いクアッドを縮める** — 3060、720p、LOD 無しの平均で 17% 減。
+  8 bit で塗る `FastColour`（既定 off）も入れると 28%。3060 で一番重いのは画素の重ね塗り
 - **Float32 を避ける**。実機で `26.83 ms / 37.3 fps` → `17.30 ms / 57.8 fps`
 
 **品質は `High` を使う。** `Medium` 以下は drjohnson が 2.6 倍暗くなる（原因は未解明。
@@ -59,12 +64,12 @@ PowerShell は `$REMOTE_ROOT_PS`、`.ps1` 側は `Join-Path $env:USERPROFILE 'VD
 |---|---|
 | ゲームパス | この機械では `%USERPROFILE%\Downloads\Velocidrone Windows Launcher\app`。上書きは `VDGS_GAME`。**これは既定ではない**（下） |
 | ユーザーデータ | `%USERPROFILE%\AppData\LocalLow\velocidrone\velocidrone` |
-| Velocidrone | 1.16.0 で確認 |
-| Unity | 2021.3.45f2 (88f88f591b2e) |
+| Velocidrone | 2026-12-21 のアップデート（PatchKit の版 94）で確認 |
+| Unity | **6000.3.26f1** (de8167e7440c)。それまでは 2021.3.45f2 |
 | スクリプティング | **Mono**（IL2CPP ではない） |
-| レンダーパイプライン | **Built-in RP**（URP/HDRP の DLL 無し。PostProcessing v2 + AmplifyColor + Bakery） |
+| レンダーパイプライン | **URP**（RenderGraph）。それまでは Built-in RP |
 | GPU | RTX 3060 12GB で測定 |
-| 描画 API | **Direct3D 11** ← 3DGS には不足。D3D12/Vulkan が必要 |
+| 描画 API | **既定で Direct3D 12**（Agility SDK 同梱）。フラグ無しで足りる |
 | exe | x64 |
 
 **VelociDrone に既定のインストール先は無い。** インストーラが存在せず、zip を解凍した場所に
@@ -82,10 +87,9 @@ UAC に止められ、更新が失敗したりログインで固まる。**Steam
 
 ### Mac（mod も動く。解析だけの機械ではない）
 
-PatchKit 経由の macOS 版（1.17、arm64 thin、adhoc 署名、同じ Unity 2021.3.45f2）で
-**mod が動く。** 2.5M splats が M1 Max で 60fps 張り付き、4.5M で 57〜60fps。
-**Windows と同等**。しかも `-force-d3d12` の副作用（ログ埋まり、メニュー放置クラッシュ）が
-丸ごと無い。Metal はゲームの正規経路だから。
+PatchKit 経由の macOS 版（arm64 thin、adhoc 署名、Windows と同じ Unity 6000.3.26f1）で
+**mod が動く。** 次の数字は Unity 2021 の版で測ったもの： 2.5M splats が M1 Max で 60fps 張り付き、4.5M で 57〜60fps。
+**Windows と同等**。
 
 | 項目 | 値 |
 |---|---|
@@ -98,36 +102,35 @@ PatchKit 経由の macOS 版（1.17、arm64 thin、adhoc 署名、同じ Unity 2
 の flags が `0x2(adhoc)` だけ、entitlements も空）なので `DYLD_INSERT_LIBRARIES` が素通り
 する。再署名は要らない。
 
-**BepInEx 公式 5.4.23.5 は Apple Silicon で死ぬ。** arm64 Mono では MonoMod の
-`DetourHelper.GetIdentifiable()` が null を返し、preloader が chainloader に届く前に落ちる
-— **プラグインは 1 つも読まれず、`preloader_<日時>.log` が 1 枚残るだけ**（BepInEx#1303）。
-公式 PR #1288 が 3 箇所のうち 2 つを `Utility.TryDo` で包んだが、`HarmonyInteropFix.Apply()`
-が残っていた。パッチ済みの universal ビルドを fork のリリースに置いてある：
+**BepInEx は公式の 5.4.23.6 以降を使う。** Unity 6.3 をフックできる Doorstop 4.6.0 と、arm64 で
+preloader が落ちる問題（BepInEx#1303）の修正が両方入っている。それより古い版は、公式も
+うちの fork（`v5.4.23.5-vdgs.1`、役目を終えた）も、Mac ではプラグインを 1 つも読まない。
+**ゲームは普通に起動するので、何も言われない。**
 
-```
-https://github.com/Saqoosha/BepInEx/releases/tag/v5.4.23.5-vdgs.1
-sha256 950d55271c176c732fc896bcdae2750978ef92b940c951aa7fad0eb4251f1d61  (660,321 bytes)
-```
-
-**公式版が既に入っている機械では「BepInEx があるか」を見てはいけない。** ファイル構成が
-同じなので見分けが付かず、arm64 で死ぬ loader に mod を載せて READY と表示してしまう。
+**古い版が既に入っている Mac では「BepInEx があるか」を見てはいけない。** ファイル構成が
+同じなので見分けが付かず、動かない loader に mod を載せて READY と表示してしまう。
 導入時に `BepInEx/vdgs-bepinex-version.txt` を書き、それと**ファイルの実在の両方**を見る
 （`bepinex::is_ours`）。印だけ見ると、印が残ってファイルが消えた機械を UI から直せなくなる。
 
+**PatchKit の更新は実行権限を落とす。** 更新直後の `velocidrone` に x が無く、起動できなかった。
+companion が起動前に付け直す（`launch::make_executable`）。
+
 ## MOD の仕組み
 
-BepInEx 5.4.23.5 (win_x64) をゲームフォルダに展開。Doorstop 4 が `winhttp.dll` 経由で注入。
+BepInEx 5.4.23.6 をゲームフォルダに展開。Doorstop 4 が `winhttp.dll` 経由で注入。
 
 **注入は動作確認済み**（`BepInEx/cache/` と `BepInEx/config/` が起動のたびに更新される）。
 
 BepInEx 5.4.23 は **ディスクログがデフォルト無効**で、`BepInEx.cfg` はゲームを一度動かすまで
 生成されない。**セクションの不在は「まだ Chainloader に到達していない」という診断情報になる。**
-companion が導入時に `[Logging.Disk] Enabled = true` と `UnityLogListening = false` を書くので
-（既存の `.cfg` には触らない）、手で足す必要はもう無い。後者の理由は「副作用 1」。
+companion が導入時に `[Logging.Disk] Enabled = true` を、Windows ではさらに
+`UnityLogListening = false` を書くので（既存の `.cfg` には触らない）、手で足す必要はもう無い。
+後者は、ゲームが毎フレーム投げる例外でログが埋まるのを防ぐため
+（Unity 2021 の版にあった。Unity 6 の版では見ていない）。
 
 プラグインは自前で `<game>/vdgs-probe.log` にも書く。
 
-### 実測済みランタイム値（2026-08-17、RTX 3060 / セッション1起動）
+### 実測済みランタイム値（2026-08-17、RTX 3060。**Unity 2021 の版。いまは D3D12 で上がる**）
 
 ```
 graphicsDeviceType = Direct3D11        ← 3DGS には不足
@@ -179,7 +182,8 @@ bash tools/launch-win.sh
 約 4 倍速いので、ベンチのループは放っておくと自分に都合のいい数字を出す）。
 内訳と焼いた版との 7% 差は docs/ply-loading.ja.md。
 
-**ゲームは必ず `-force-d3d12` で起動する。** 素の D3D11 では splat シェーダーが動かない。
+**ゲームは既定で D3D12。** companion と `tools/launch-win.sh` が付ける `-force-d3d12` は、D3D11 に落ちない
+ための保険。D3D11 では splat シェーダーが動かない。
 
 ```bash
 # 変換（品質はそのまま、SH だけ圧縮）— reprocess.sh の既定でもある
@@ -196,8 +200,11 @@ VDGS_BENCH_INSIDE=1 VDGS_BENCH_CULL=0 bash tools/bench-win.sh   # カリング�
 `Assertion failed on expression: 's_EditorBuildSettings != NULL'` と `task not launched`、
 CPU 0%）。`softwareupdate --install-rosetta --agree-to-license` で戻る（2026-09-15）。
 
-**シェーダーを変えたら `bash tools/bake-shaders.sh` で焼き直す。** 焼かないとゲーム側は
-古いシェーダーのまま動き、C# だけ新しいという食い違いになる。
+**シェーダーを変えたら `bash tools/bake-shaders.sh` で焼き直す**（Metal 版は別で、Mac の
+`BuildBundles.BuildMac`）。 焼かないとゲーム側は
+古いシェーダーのまま動き、C# だけ新しいという食い違いになる。**DLL と同じコミットから
+両方を入れる。** 新しいシェーダーと古い DLL では view カーネルのバッファが未バインドになり、
+両者の版を照合する仕組みは無い（`deploy.sh --plugin` は DLL しか運ばない）。
 
 - tgz は**プロジェクトディレクトリごと**固める必要がある（`build-shaders-win.ps1` は
   `%USERPROFILE%\VDGS` に展開するため）。中身だけ固めると `unpack failed: VDGSBundler missing`
@@ -205,7 +212,7 @@ CPU 0%）。`softwareupdate --install-rosetta --agree-to-license` で戻る（20
 - **バンドルが 1MB を切ったら失敗を疑う。** splat シェーダーは `#pragma require
   wavebasic/waveballot` を宣言していて、プロジェクトのグラフィックス API が D3D12 で
   ないと**エラーを出さずに** unsupported として焼かれる。バンドルは正常にロードでき、
-  `shader.isSupported` が false になるだけ。正常な値は約 150 万バイト
+  `shader.isSupported` が false になるだけ。正常な値は約 195 万バイト
 
 #### 起動スクリプトは既定でゲームを残す。`-Diagnose` を付けると殺す
 
@@ -383,8 +390,13 @@ R6（Avata 2）は採用、R5 の 360（Insta360 X3）は不採用。
 - **同じ印刷のアーチへの貼り間違いを `fold-split` が切った**（COLMAP は 26 枚を別のアーチに貼っていた）
 - **`sam track` は連番（`frame_00000.png`）で書く。** stem に付け替えないと、マスクが黙って外れる
 - 不透明度が柔らかい（中央値 0.11、AirVis は 0.98）。浮遊物は少ないが、色は AirVis 版の編集を移して合わせた
+- **歩き撮りは目の高さに水平の板を作る**（全カメラから真横に見えて罰されない）。FDF は膝の高さで撮り直して消えた（736 → 34 個）。
+  RTK を効かせる fork はカメラ約 1,365 台を超えると `--ba-solver dense` が要る
 
 ### 屋外キャプチャの掃除とコリジョン（全文は docs/cleanup.ja.md）
+
+**ゲート・旗・地面だけを当てるなら [docs/collision-parts.ja.md](docs/collision-parts.ja.md)。** 地面は高さ地図、
+ゲートと旗はカプセルと箱（`parts.json`）。FDF CUP 2026 R6 はこれ。下の密度場の殻は細い部材が太る。
 
 屋内シーンと前提が違うところだけ：
 
@@ -458,7 +470,7 @@ Unity は左手系 Y-up なので、届いたキャプチャはそのままだ�
   初版の placement にキーが無く、companion は更新時に利用者の placement を残すため
 - **パノラマは ply のファイルの座標で作る**（`sky_pano.py --frame` に ply を作ったのと同じ行列）。
   web 版は Unity 版を u で鏡映して W/2 ずらせば導ける。v の式は Unity と WebGL で符号が逆
-- **DLL とシェーダーバンドルは一緒に出す。** 古いバンドルでは黒に落ちる
+- **DLL とシェーダーバンドルは一緒に出す。** 古いバンドルだとキャプチャを 1 つも読まない
 - **検算は空の画像自身の太陽で。** 別の時刻の映像（DVR）の空と比べたら、鏡像（誤り）のほうがよく合うという数字が出た
 
 SuperSplat は skybox を運べないので、`tools/sky_to_splats.py` で空を splat の球にして ply に焼き込む。
@@ -477,8 +489,8 @@ GPU 側、踏むと高くつく 5 つ。数字は docs/performance.ja.md §3。�
 docs/superpowers/specs/2026-09-17-ssog-lod-design.md にあるが、距離帯の節は採用しなかった案。
 
 **全段を常駐させ、葉ごとに 1 段だけ描く。** 飛行中の `SetData` を避けるため。非選択の splat は
-`CSCompactActive` でソート鍵バッファから外し、距離パスもソートも view パスも `_SortCount` 本
-だけ走る。RTX 3060 で LOD 無し 23.1 ms → LOD 既定 10.9 ms（17.3M 常駐、2.98M 描画）。
+`CSCompactActive` でソート鍵バッファから外し、距離パスもソートも `_SortCount` 本だけ走り、
+view パスはそのうち可視の分だけ仕事をする。RTX 3060 で LOD 無し 23.1 ms → LOD 既定 10.9 ms（17.3M 常駐、2.98M 描画）。
 **ただし level 2 だけの ply（2.24M）は 9.3 ms** — 常駐の費用がゼロになるわけではない。
 段は `placement.json` の `lodDetail`（無単位の見かけの大きさ、既定 1）と `lodBudget`
 （既定 3M）で決まり、Tweak のダイアルで動かせる。
@@ -512,7 +524,7 @@ src/VDGS/
   Vp8l/            ロスレス WebP デコーダ（UnityEngine 非依存）
   Lod/             LodSelector: 見かけの大きさの帯 + 予算 + ヒステリシスで葉ごとの段を選ぶ
   SplatRenderer.cs 描画本体（CommandBuffer + compute sort）
-  GpuSorting.cs    8bit radix sort（upstream からほぼ無改変）
+  GpuSorting.cs    8bit radix sort（個数を GPU から受け取れる）
   SplatScene.cs    1つの splat シーンの生成・破棄と placement.json の読み込み
   SplatCollision.cs      collision.bin -> MeshCollider（.ply は読み込み時に Y 鏡映）
   SplatCollisionView.cs  コリジョン殻の描画（半透明＋背面カリング / ワイヤー）
@@ -526,22 +538,19 @@ src/VDGS/
   VdgsPaths.cs     予約名 ui とパストラバーサル拒否
   SplatMetaFile.cs GPU バッファを開かない meta 読み
   PerfLog.cs       フレームタイム記録
-  PostProcessFix.cs  D3D12 強制の副作用対応（未解決、記録のみ）
+  SplatPass.cs       URP の描画パス。カメラごと・フレームごとに積む
 ```
 
 フロントは `web/`（Vite + React）。成果物は `<game>/vdgs/ui/`。ディレクトリ名 `ui` は
 シーンにならない。
 
-upstream から**削った**もの：編集機能・selection・cutouts・URP/HDRP パス・Profiler。
-依存も `Unity.Mathematics` / `Unity.Collections` / `Burst` を全部剥がし、UnityEngine のみにした。
+upstream から**削った**もの：編集機能・selection・cutouts・Built-in/HDRP パス・Profiler。
+依存も `Unity.Mathematics` / `Unity.Collections` / `Burst` を全部剥がし、UnityEngine とゲーム同梱の URP だけにした。
 
 ### 移植時の落とし穴
 
 - **`ChunkInfo` は 64 バイト**（`uint×4 + float2×3 + uint×3 + uint×3`）。96 ではない。
   間違えると全チャンクを誤読して、エラーを出さずに描画が壊れる
-- **Unity 2021.3 には `TextureCreationFlags.DontInitializePixels` /
-  `DontUploadUponCreate` が無い**（2022.2 で追加）。`GraphicsFormat` を取る `Texture2D`
-  コンストラクタも無いので、`TextureFormat` を直接指定する
 - compute shader は cutouts バッファを常にバインドする。編集機能を削っても
   **ダミーバッファ（stride 68 = `Matrix4x4` + `uint`）が必要**
 - 同様に selection/deletion ビットバッファもバインドが要る。upstream に倣って
@@ -686,9 +695,8 @@ F5・F6・F7・F8 は**使っていない**。操作は Web UI から。
 映らなかった** — キャプチャもトラックも紐付けも正しいのに。しかもコメントが指す代替手段
 （F8）は既に廃止済みで、消したら二度と出せない状態だった。
 
-出したくないときは **`-force-d3d12` を付けずに起動する**（VelociDrone 自身のランチャーは
-付けない）。D3D12 でないと splat シェーダーが unsupported になる。**そのときプラグインは
-キャプチャを読み込みもしない** — `ShaderBundle.CanDraw` を spawn の前に見ている。見なければ
+出したくないときは紐付けを外す。D3D11 で動いているときは、プラグインは
+キャプチャを読み込みもしない — `ShaderBundle.CanDraw` を spawn の前に見ている。見なければ
 124 MB を読んで常駐させ、トラック切り替えごとに数秒止まって、画面には何も出ない。
 
 （遠隔診断用の `<game>/vdgs/menuspawn` は別物で、そのまま残っている。）
@@ -715,6 +723,12 @@ installed yet」に見えた（成功で一覧が空になる設計だった）�
 相手がプラグインの HTTP サーバーなので、逆にゲームが動いていないと存在しない（画面の
 トラックがその行と一致しているときだけ生きる）。`Unbind` はどちらでも動く。押せない側は
 理由を名乗る — 画面そのものが「準備する → 飛ぶ → 合わせる」という順番になっている。
+
+**`FLY` は入っている mod が companion の持つ版より古ければ入れ替えてから起動する。** シーンの
+Get は mod に触らないので、新しいシーンと古い mod の組み合わせだとゲートを黙って素通りする
+（2026-11-05 に Mac で踏んだ）。開発用の DLL は版が `0.1.0.0` なので、`FLY` で DLL も
+シェーダーも UI も上書きされる。手元のビルドを試すときは companion から起動しない
+（Windows は `tools/launch-win.sh`）。
 
 `Add track` でトラックを作る瞬間に紐付けも同じ処理で書くので、**「組んでから名前を変えて
 絵が消える」という順番の罠がここでは起きない**（詳しくは
@@ -790,8 +804,9 @@ Cancel も受け付けなくなる。実機で再現・修正済み。
 ### 「入れたのに何も出ない」と言われたら
 
 **推測せず、ログ一式を送ってもらう。** この症状は原因が 4 つあり、どれも外から見た姿が同じ：
-注入されていない、シェーダーが使えない、トラック名が読めない、紐付けが違う。そして **True Lens
-なら 4 つとも正常のまま何も出ない**（前節）。
+注入されていない、シェーダーが使えない、トラック名が読めない、紐付けが違う。1 つ目には
+**ゲームが古い**も入る — Fly は公式ランチャーを通らないので、更新されないまま残る。companion は
+URP の DLL の有無で見て、帯に `missing: the VelociDrone update` と出す（`game::is_old_engine`）。
 
 ```
 curl -sSL https://raw.githubusercontent.com/Saqoosha/VDGS/master/tools/collect-mac-diagnostics.sh | bash
@@ -864,42 +879,48 @@ PowerShell が待たない、payload に前回の資産が残る、など）、`
 実測（同一カメラ、web リファレンスと比較）：空の平均 6.20 → **0.04**（web 0.00）、
 木立 43.7 → 9.6（web 11.8）、芝は 133 のまま変化なし。
 
-**True Lens を on にすると、キャプチャは描かれるのに 1 ピクセルも見えない。** ゲーム側の設定で、
-**OS は関係ない**（Windows でも同じ）。飛行シーンのカメラが 1 個から**6 個**になる —
-`CameraLocation/Camera` の子として `Front/Left/Right/Bottom/Top` が 90° 画角で生え、それを
-歪めた合成が画面に出る。`SplatRenderer` は Preview 以外の全カメラに付いて `CameraTarget` に
-合成するので、**1 フレームに 6 回ソートして描き、どれも表示には届かない。**
+シェーダー側にも変えたものが 2 つある（2026-09-30、FDF-2026-R6b で実測）。
+**これも戻すと霧と暗い空が戻る**：
 
-**気づきにくいのは、症状が「mod が入っていない」と見分けが付かないから。** ログは全部成功と
-言い、`vdgs-perf.log` には splat 数が出続ける。**見分ける印は速度** — M3 Max が 252 万で
-30fps、M1 Max が同じキャプチャで 60fps。速い機械の方が遅ければこれを疑う。カメラ数は
-`vdgs-probe.log` の `cameraCount` にそのまま出る。
+| どこ | upstream | なぜ変えたか |
+|---|---|---|
+| 投影した軸の上限 `min(1024, 画面の短辺) / 2` px ＋ その大きさでの画面外判定（`SplatUtilities.compute`） | 4096 px | カメラから 0.25 m の 2.4 m の平たい splat が 11,000 px になり、不透明度 0.10 のまま画面全体にほぼ一様に広がる ＝ 緑の膜。PlayCanvas と同じ上限なら、減衰が画面の高さ 1 つぶんほどに収まる。PlayCanvas の値は焦点距離を 2 倍で数えるので、こちらの単位では半分 |
+| 深度を near〜far に収める ＋ 何も描かれていない画素では深度テストしない（`RenderGaussianSplats.shader`） | 深度はハードウェアのクリップ任せ。深度テストは upstream に無く、`m_DepthClip` の自前コードを直した | ゲームのカメラは far 900 m、キャプチャの空は 970 m まである。切られて暗い skybox が覗く。順序はソートが決めるので深度を潰しても壊れない |
 
-**設定は `user11.db` の `sim_states` に平文で入っている** — `name='true_lens'`、値は文字列の
-`'true'` / `'false'`。**companion が既に開いている同じファイル**なので、読むのは 1 行。
-`true_lens_size` など前方一致する行が並んでいるので**完全一致で引く**。
+実測（DVR の実経路 800 フレーム、PlayCanvas に同じ ply を描かせて地面を比較）：霧の出ていた
+フレームで差 12.1 → **2.7**、コントラスト 13.1 → 21.5（web 19.9）、1 周の平均 4.03。
 
-**だから companion が FLY の真上で警告する**（両 OS）。サイトに書くだけでは読まれない —
-**症状は「mod が入っていない」と見分けが付かず、本人は設定を疑いもしない。**
-規則は 1 つ、**`true` だけが警告する**。DB が無い・読めない・行が無いは全部「分からない」で
-黙る。**「読めなかった」を「危ない」と出す警告は、一度嘘をつけば二度と信じられない。**
+**比べるときは `evalcam.json` の `"record"` で撮る。** `{"fov": 83.6, "black": true, "record": {"poses": "path.json",
+"out": "rec", "warmup": 60}}` で姿勢の列を 1 フレーム 1 姿勢で進めて毎フレーム保存する。800 枚が 1 回の
+起動で 1 分ほど。外から 1 枚ずつ撮ると 1 枚 2 秒かかり、evalcam の読み直しが 1 秒周期なので
+**黙って 1 コマずれる**（ずれた先はずっとずれたまま）。QUICK START は `user11.db` の
+`sim_states` の `name='track_id'`（と `scenery_id`）が指す最後のトラックを開くので、撮る前にそのトラックを 1 回開いておく。
 
-**対処は「True Lens を切る」。** mod 側で支えられるかは未着手（[#27](https://github.com/Saqoosha/VDGS/issues/27)）。
+**True Lens の下でも描ける（Unity 6 の版から）。ただし重い。** 面ごとのカメラが自分の
+RenderTexture を持つ普通の URP カメラになったので、`SplatPass` がそのまま効く。**1 フレームに
+カメラの数だけソートして描く**ので、M1 Max で約 18 fps、RTX 3060 で約 75 fps（FDF R6b、299 万 splats、1280×720）。Unity 2021 の版では、描いても画面に
+1 ピクセルも届かなかった（#27）。
 
-**RT の深度アタッチメントは付けない。** upstream の
+companion は FLY の上で「重くなる」と知らせる。設定は `user11.db` の `sim_states` の
+`name='true_lens'`、値は文字列の `'true'` / `'false'`。`true_lens_size` など前方一致する行が
+並んでいるので**完全一致で引く**。**`true` だけが知らせる** — DB が無い・読めない・行が無いは
+「分からない」で黙る。
+
+**URP のカメラには `RenderPipelineManager.beginCameraRendering` でパスを積む。** ゲームの renderer
+asset には触らない。`Camera.onPreCull` と `AddCommandBuffer` は URP では**呼ばれず、エラーも出ない**。
+
+**splat の RT にカメラの深度を付けない。** Unity 2021 の版で upstream の
 `SetRenderTarget(rt, BuiltinRenderTextureType.CurrentActive)` は、ゲームの HDR +
-PostProcessing カメラ（D3D12）で**バインドごと無言で失敗する** — splat がカメラターゲット
+PostProcessing カメラ（D3D12）で**バインドごと無言で失敗した** — splat がカメラターゲット
 に直接描かれ、composite は空の RT を素通しし、暗い splat が Linear パイプラインの sRGB
-持ち上げを食う。色のみバインドし、前後関係は splat シェーダーで `_CameraDepthTexture` を
-サンプルして解く（`m_DepthClip`）。**エラーは 1 行も出ない。**
+持ち上げを食う。付いているのは自前の深度（不透明になった画素の印）だけで、前後関係は splat
+シェーダーで `_CameraDepthTexture` をサンプルして解く（`m_DepthClip`）。**エラーは 1 行も出ない。**
 
-**Windows では `-force-d3d12` 必須。** ソートの compute が SM6 の wave intrinsics を 41 箇所
-使う。`-force-vulkan` は**ゲーム自身**が描けない（VelociDrone が Vulkan 向けにビルドされて
-いない）。companion の `FLY` は常にこのフラグを付ける。**macOS は Metal が正規経路なので
-フラグは要らず、以下の副作用も一切出ない。**
+**Windows は D3D12 必須。** ソートの compute が SM6 の wave intrinsics を 41 箇所使う。ゲームの
+既定が D3D12 になったので、公式ランチャーの起動でも足りる。
 
-**シェーダーは焼く OS がターゲットを決める。** D3D12 版は Windows の Unity 2021.3.45f2 で
-しか焼けず、Metal 版は Mac で焼ける（`BuildBundles.BuildMac`）。罠が 2 つ：
+**シェーダーは焼く OS がターゲットを決める。** D3D12 版は Windows の Unity 6000.3.26f1 で
+しか焼けず、Metal 版は Mac で焼ける（`BuildBundles.BuildMac`。6000.3.6f1 で焼いたものがゲームで動く）。罠が 2 つ：
 
 - **プロジェクトのグラフィックス API を先に合わせる**（`PlayerSettings.SetGraphicsAPIs`
   をビルド前に呼ぶ）。既定のまま焼くと無言で unsupported になる — 症状とサイズの基準は
@@ -908,78 +929,18 @@ PostProcessing カメラ（D3D12）で**バインドごと無言で失敗する*
   `DXC: can only use DXC to target D3D from the Windows Editor.`
   **Metal 版を焼くときもこの行はログに出るが無視してよい** — Metal のプログラムはその前に
   焼き終わっている（`metal (total internal programs: 2, unique: 2)` が先に出る）。
-  Metal バンドルは約 437 KB、D3D12 版は約 1.5 MB。**サイズの基準が OS で違う**
+  Metal バンドルは約 746 KB、D3D12 版は約 1.95 MB。**サイズの基準が OS で違う**
 
-**`-force-d3d12` の副作用はログだけではない。** 既知のものが 2 つある。軽いほうから。
+**メニュー放置のクラッシュは Unity 6 の版で消えた。** Unity 2021 の版は `-force-d3d12` でメニューに
+3 分 44 秒〜5 分置くと、mod の有無に関わらず落ちた（直前の行は `_LightTexture0`）。Unity 6 の版は
+mod 入りの D3D12 で 20 分置いて無傷（2026-12-22、n=1）。PostProcessing の例外で `Player.log` が
+数十 MB に膨らむ現象も無い。
 
-### 副作用 1：ログが埋まる（描画には無害）
+**半透明の物は splat の地面を透けて見える。** splat は半透明の描画の直前に描き、深度を書かない。
+本体（不透明）は地面に隠れるのに、プロペラだけ見える。Unity 2021 の版でも描く順番は同じ。
 
-ゲームは D3D11 向けビルドなので PostProcessing v2 の compute が見つからない：
-
-```
-Kernel 'KEyeHistogramClear' not found
-UnityEngine.Rendering.PostProcessing.LogHistogram.Generate
-```
-
-Auto Exposure が毎フレーム例外を投げる。**描画への実害は無い、汚れるのはログだけ。**
-**`AutoExposure.active = false` では止まらない**（`src/VDGS/PostProcessFix.cs` で試して失敗。
-`PostProcessLayer.RenderBuiltins` が有効・無効に関わらず `LogHistogram.Generate` を呼ぶ）。
-対処は `BepInEx.cfg` の `UnityLogListening = false`。ただし副作用で**例外は `Player.log`
-にしか出なくなり、そこがこのスパムで数十 MB に膨らむ**（1 セッションで 64MB 観測）。
-読むときは必ず除外する：
-
-```powershell
-Get-Content $log | Where-Object { $_ -notmatch "KEyeHistogramClear|PostProcessing|^\s*at " }
-```
-
-### 副作用 2：メインメニューに放置すると落ちる
-
-**D3D12 で起動してメインメニューに置いておくと、5 分前後でクラッシュする。** 直前の一行は
-毎回これ：
-
-```
-Error assigning 2D texture to (null) texture property '_LightTexture0': Dimensions must match
-Crash!!!
-```
-
-`_LightTexture0` は Built-in RP のライトクッキー／減衰テクスチャで、**こちらのコードに接点は
-無い**。切り分けの実測（同じ機械・同じ日）：
-
-| 描画 API | プラグイン | 放置 | 結果 |
-|---|---|---|---|
-| D3D12 | 有り | 約 5 分 | Crash + `_LightTexture0` |
-| D3D12 | **無し**（`plugins/` を空に） | 約 5 分 | **Crash + `_LightTexture0`（同一）** |
-| D3D12 | 有り（メニュー放置、2026-09-01） | **3 分 44 秒** | Crash + `_LightTexture0` |
-| D3D11 | 無し | 13 分以上 | 無傷 |
-| **D3D12** | **有り**（トラック内。メニュー滞在 5 秒） | **15.8 分** | **無傷** |
-
-**3 本目で下限が 5 分から 3 分 44 秒に下がった**（12:56:26 起動、13:00:10 が `Player.log`
-最終書き込み）。「約 5 分」は安全側の見積もりではない。**メニューに戻したら、放置しない。**
-
-**クラッシュハンドラは走るが、ダンプは残らない。** `Player.log` は
-`%LOCALAPPDATA%\Temp\velocidrone\velocidrone\Crashes` を名指しするが、
-**そのディレクトリは存在しない**（2026-09-01 に確認）。自然死を待てばダンプが手に入る、
-という筋は使えない。
-
-**プラグインを外しても直前の一行まで一致する。mod は無関係。** そして D3D11 では起きない。
-
-**そして D3D12 のままでも、トラックに入っていれば落ちない。** メニューを 5 秒で抜けて
-nelson-lod2（217 万 splats）を出したまま 15.8 分飛んで無傷、正常終了。落ちるまでの 5 分の
-3 倍。**犯人は「D3D12」単独ではなく「D3D12 かつメニュー」。** 実務上の対処は一行で済む —
-**メニューに長居しない。**
-
-これは重い。`-force-d3d12` は mod に必須で `-force-vulkan` は逃げ道にならないので、
-**mod を使う限りこの制約が付いてくる**。
-
-未解決のまま残っている問い、2 つ：
-
-- **どちらの側も n=1。** D3D11 放置 13 分、D3D12 トラック内 15.8 分。D3D12 側の
-  クラッシュ 2 回が 5 分前後なので差は明確だが、生存側を積む価値はある
-- **mod 側で止められるのか。** ライトクッキーの差し替えを掴めるなら `PostProcessFix` の隣に
-  置ける。未着手
-
-**「クラッシュしたらまず自分の変更を疑う」は正しい順番で、実際そこから始めた。** ただし
-この件は**プラグインを外す 1 回**で決着した。落ちたときは早めにその 1 回を使うこと。
+**レースが始まるまで、機体は (-82, 0.3, 65) にいる。** カウントダウンでスタート台に移る（ゲームの挙動で、
+版に関係ない）。FDF のようにスキャンの地面がそれより高いと、始まるまで画面が緑にぼける。バグではない。
 
 **コリジョンは付くようになった**（`SplatCollision.cs`、実装済み・実機で確認済み）。
 焼き方は [docs/SCENES.ja.md](docs/SCENES.ja.md)。設計の数字と捨てた手法は
@@ -988,22 +949,14 @@ docs/superpowers/specs/2026-08-18-splat-collision-design.md。
 **壁の厚みは速度で決まる。** 物理は 400 Hz、150 km/h で 1 ステップ 0.104 m 進むので
 **厚さ 10 cm 未満の壁はすり抜ける**。level set の帯を voxel の 4 倍で焼くのはこのため。
 
-## DVR の飛行経路を 3DGS 上に復元する
+## DVR の飛行経路は ghostline へ移した
 
-ゴーグルの DVR だけから全フレームのカメラ姿勢を同じ場所のスキャン上に求め、`viewer/` で 3DGS と DVR を
-重ねて確かめる（公開版 https://vdgs.saqoo.sh/dvr/jdl-2026-r6/、`tools/publish-dvr-viewer.sh`）。通し・設定・罠は [docs/dvr-localization.ja.md](docs/dvr-localization.ja.md)、道具は
-`tools/dvr/`。**同じスキャンなら 1〜2 時間、ほぼ GPU の放置。** 踏むと高くつく 3 つ：画素比較の loss は
-**両画像を σ 3 px でぼかさないと向きを見ない**（芝が画面の 3 分の 2）、mapper で穴を埋めたら
-**元の COLMAP アンカーを最優先**にして新規は DVR 自身の loss で採否を決める、ヘアピンでは
-slerp の**短い弧が実際と逆**なことがあり長い弧と画素で比べる。**位置は画素比較で探さない**（±6 m の格子探索は
-正しいアンカーまで 6 m 動かして loss を 14% 下げた。偽の極小がどこにでもある）。数度・1 m を超える外れは
-viewer の `mark` で人がランドマークを打ち `marks_apply.sh` で解く（1 周 1 時間、印の残差 32 → 7 px）。
-他のセッションの `wsl --shutdown` は走っている refine を黙って殺す。
+ゴーグルの DVR から飛行経路をスキャン上に求める道具とビューアは https://github.com/Saqoosha/ghostline に移った
+（公開は https://ghostline.saqoo.sh 。旧 URL `vdgs.saqoo.sh/dvr/...` は `worker/` が 301 で送る）。データは R2 の `vdgs` バケットの
+`dvr/` に置いたままで、向こうの Worker が読む。ここに残るのは、向こうが読むスキャンと空を作る道具。
 
 ## 残タスク
 
-- **`-force-d3d12` でメニュー放置がクラッシュする原因は未解明**（「副作用 2」）。
-  飛行中に出るかも未確認
 - **`Medium` 以下が 2.6 倍暗くなる原因は未解明。** 使わないと決めて封印してあるので実害は
   無い。追うなら Norm8x4 の色デコードから
 - **完全な High パッキングは未実装。** 焼いた版との差は 7% で、**差に見合うかは疑問**
@@ -1012,9 +965,7 @@ viewer の `mark` で人がランドマークを打ち `marks_apply.sh` で解�
   切って AirVis の自動マスク（自撮り棒とマウント）と論理積する。閾値と根拠は
   docs/airvis.ja.md。360 でも効く（下）が、**gsplat 側は損失から外す `mask_dir` と
   アルファを押す `alpha_mask_dir` を分ける** —— 人はアルファを押すと歩いた道の下の地面が消える
-- **True Lens の下でも描けるようにするか**（[#27](https://github.com/Saqoosha/VDGS/issues/27)）。
-  いまの答えは「切ってもらう」で、companion が FLY の手前でそう言う。5 面それぞれに合成して
-  歪みの前に届ける必要があり、**そもそも届く場所があるかを見ていない**
+- **True Lens の描画を軽くするか。** いまはカメラの数だけ描き直す（#27）
 - **未着手の issue** — #23（本文が止まったダウンロードから復旧できない）、#24（`.track.json`
   の検証が C# より緩い）、#26（小物 4 つ：未使用の `bepinex::uninstall`、`csp: null`、
   `.ply` ヘッダ読みの上限、`install_as` のフォールバックが片側だけ）

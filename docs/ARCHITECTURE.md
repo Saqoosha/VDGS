@@ -12,7 +12,7 @@ environment-specific measurements and the traps behind them in [AGENTS.md](../AG
 ```
   Mac (development)                   Windows (execution)
 ┌──────────────────────┐          ┌────────────────────────────────┐
-│ .ply / .spz          │          │  VelociDrone (Unity 2021.3.45f2)│
+│ .ply / .spz          │          │  VelociDrone (Unity 6000.3.26f1)│
 │   │                  │          │  ┌──────────────────────────┐  │
 │   │ verify_orient.py │          │  │ BepInEx 5.4 (Doorstop)   │  │
 │   ▼                  │          │  │   └─ VDGS.dll            │  │
@@ -24,19 +24,19 @@ environment-specific measurements and the traps behind them in [AGENTS.md](../AG
 │ or the .ply itself   │   (scp)  │  └──────────────────────────┘  │
 │                      │          │            ▲                    │
 │ VDGSBundler          │          │            │ HTTP               │
-│ (Unity 2021.3.45f2)  │          └────────────┼────────────────────┘
+│ (Unity 6000.3.26f1)  │          └────────────┼────────────────────┘
 │   │ bake on Windows  │                       │
 │   ▼                  │                a browser (any machine on the LAN)
 │ vdgs-shaders ────────┼──────────────────────┘
 └──────────────────────┘
 ```
 
-Two Unity projects, deliberately. **The versions cannot be the same:**
+Two Unity projects, deliberately:
 
 | | Unity | Why |
 |---|---|---|
-| `unity/VDGSBundler` | **2021.3.45f2** | shaders only load into the exact version the game was built with |
-| `unity/VDGSConverter` | **2022.3.x** | UnityGaussianSplatting needs `com.unity.collections` 2.x, which will not install into 2021.3 |
+| `unity/VDGSBundler` | **6000.3.26f1** | shaders have to match the engine the game was built with, and its render pipeline (URP) |
+| `unity/VDGSConverter` | **2022.3.x** | only writes plain binaries, so it stayed on the version it was written for |
 
 The converter's output is plain binary, so its version does not matter to anything
 downstream. Only the bundler's is strict.
@@ -53,7 +53,7 @@ Objects the track editor can place come from ordinary AssetBundles (`trees`, `ga
    `SplatRenderer` does not, so any prefab carrying it comes back with broken references
 2. **Nothing would dispatch the compute shaders.** Sorting runs every frame, and some C#
    has to drive it
-3. **A CommandBuffer must be inserted into the camera.** Rendering is not one material; it
+3. **A render pass must be added to the camera.** Rendering is not one material; it
    interrupts the camera's pipeline
 
 Hence code injection through BepInEx. The AssetBundle is used **only as a container for
@@ -159,38 +159,36 @@ different quality. Only the format-side rule rejects it.
 `SplatRenderSystem` and `SplatRenderer` are ports of upstream with these removed:
 
 - editing (selection, cutouts, export)
-- the URP and HDRP paths (VelociDrone is Built-in RP)
+- the Built-in and HDRP paths (VelociDrone is URP since December 2026; `SplatPass.cs` is the URP pass)
 - dependencies on `Unity.Mathematics`, `Unity.Collections` and `Burst`
 - `Unity.Profiling`
 
-What is left depends on UnityEngine alone. `GpuSorting.cs` already did, so it is unchanged
-apart from its namespace.
+What is left depends on UnityEngine and the game's own URP. `GpuSorting.cs` needs UnityEngine only.
 
 ### A frame
 
 ```
-Camera.onPreCull
-  └ GatherSplatsForCamera      collect visible captures, back to front
-  └ build the CommandBuffer
+RenderPipelineManager.beginCameraRendering
+  └ GatherSplatsForCamera      collect visible captures, front to back
+  └ enqueue SplatPass          one URP pass per camera, per frame; it records:
        ├ GetTemporaryRT        a dedicated RT (R16G16B16A16_SFloat)
        ├ CalcDistances         camera distance per splat, plus frustum culling
        ├ SortPoints            GPU radix sort
-       ├ PrepareDrawArgs       visible count into the indirect args buffer
+       ├ PrepareDrawArgs       visible count split into 8 indirect draws
        ├ CalcViewData          screen-space data per splat, in compute
-       ├ DrawProceduralIndirect  one quad per visible splat, instanced
+       ├ DrawProceduralIndirect  visible splats, front to back in 8 batches; opaque pixels closed in between
        └ Composite             blend the RT onto the camera target
-  └ inserted at CameraEvent.BeforeForwardAlpha
+  └ runs at RenderPassEvent.BeforeRenderingTransparents
 ```
 
-`BeforeForwardAlpha` puts it **after opaque geometry and before transparents**, which is
-why depth against gates and the aircraft comes out right.
+`BeforeRenderingTransparents` puts it **after opaque geometry and before transparents**, which is
+why depth against gates and the aircraft body comes out right.
 
-### Culling shares the sort
+### Culling happens in the distance pass
 
-Frustum culling lives in the distance pass rather than in a separate compaction pass,
-because that pass already decides draw order. A culled splat is given the maximum sort key
-and lands past everything visible; the visible count is accumulated **one atomic per
-wave** and fed to `DrawProceduralIndirect`. Worth 10.7% at zero cost to the image — the
+Without levels of detail, the visible splats are gathered in splat order and only they are
+sorted. With levels, a culled splat is given the maximum sort key and lands past everything
+visible. Either way the visible count feeds `DrawProceduralIndirect`. Worth 10.7% at zero cost to the image — the
 derivation, and the two errors in it, are in [performance.md](performance.md).
 
 ### Why D3D12 is required
@@ -315,6 +313,7 @@ HttpListener (:8777)
   ├ POST /api/unbind  remove a binding
   ├ POST /api/backdrop     black box around the capture
   ├ POST /api/blackout     hide the game's ground plane and sky
+  ├ POST /api/fastcolour   blend in 8 bits, for every capture
   ├ POST /api/dump         hierarchy dump of every loaded scene (F10 without the key)
   ├ POST /api/collision    MeshCollider on/off
   ├ POST /api/collisionview  hide / solid / wire
@@ -370,7 +369,8 @@ draws the shell (solid or wire). Bake is OpenVDB; see [SCENES.md](SCENES.md).
 | `SplatData.cs` | `meta.json` + five binaries → memory; the chunk guard |
 | `PlyLoader.cs` | `.ply` → the same buffers, at load time |
 | `SplatRenderer.cs` | GPU buffers, CommandBuffer construction, drawing, culling |
-| `GpuSorting.cs` | 8-bit radix sort (near-unmodified upstream) |
+| `SplatPass.cs` | the URP render pass that puts those commands into a camera's frame |
+| `GpuSorting.cs` | 8-bit radix sort (can take its count from the GPU) |
 | `ShaderBundle.cs` | fetches shaders from the AssetBundle |
 | `SplatScene.cs` | one capture's lifetime, discovery and placement |
 | `SplatCollision.cs` | `collision.bin` → MeshCollider (Y-mirror on `.ply`) |
@@ -387,7 +387,6 @@ draws the shell (solid or wire). Bake is OpenVDB; see [SCENES.md](SCENES.md).
 | `web/` | Vite + React control UI (gaussian particle field; Control / Library) |
 | `Probe.cs` | runtime environment dump (F9) |
 | `PerfLog.cs` | frame-time logging |
-| `PostProcessFix.cs` | an attempt at the `-force-d3d12` side effect (**it does not work**; kept as a record) |
 
 ---
 

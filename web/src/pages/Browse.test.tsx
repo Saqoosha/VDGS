@@ -184,10 +184,8 @@ describe('Browse', () => {
     render(<Browse lang="en" />)
     const win = await screen.findByRole('link', { name: /win_x64/i })
     expect(win).toHaveAttribute('href', expect.stringContaining('BepInEx/BepInEx/releases'))
-    // The macOS one is a fork: the official build's preloader dies on arm64, so linking
-    // the upstream release there would send someone to a loader that cannot work.
     const mac = screen.getByRole('link', { name: /macos_universal/i })
-    expect(mac).toHaveAttribute('href', expect.stringContaining('Saqoosha/BepInEx/releases'))
+    expect(mac).toHaveAttribute('href', expect.stringContaining('BepInEx/BepInEx/releases/tag/v5.4.23.6'))
   })
 
   it('says so when there is no catalog rather than sitting blank', async () => {

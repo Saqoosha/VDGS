@@ -49,7 +49,11 @@ say "baking the Metal shader bundle"
 BUNDLE="$ROOT/build/bundles/OSX/vdgs-shaders"
 if [ -z "${VDGS_SKIP_BAKE:-}" ]; then
   mkdir -p "$(dirname "$BUNDLE")"
-  /Applications/Unity/Hub/Editor/2021.3.45f2/Unity.app/Contents/MacOS/Unity \
+  # The game's own editor line. A Metal bundle from 6000.3.6f1 was checked in the
+  # 6000.3.26f1 game, so the newest installed 6000.3 will do.
+  UNITY="$(ls -d /Applications/Unity/Hub/Editor/6000.3.*/Unity.app/Contents/MacOS/Unity 2>/dev/null | sort -V | tail -1 || true)"
+  [ -n "$UNITY" ] || { echo "no Unity 6000.3 editor in the Hub folder" >&2; exit 1; }
+  "$UNITY" \
     -batchmode -quit -nographics \
     -projectPath "$ROOT/unity/VDGSBundler" \
     -executeMethod BuildBundles.BuildMac \
@@ -57,23 +61,13 @@ if [ -z "${VDGS_SKIP_BAKE:-}" ]; then
     -logFile "$ROOT/build/bake-mac.log"
 fi
 [ -f "$BUNDLE" ] || { echo "no Metal shader bundle at $BUNDLE" >&2; exit 1; }
-# A bundle this small means the shaders baked as unsupported: they declare wave intrinsics,
-# and a project whose graphics API is not set for the target compiles them away without
-# failing. It loads fine and every shader reports isSupported=false. The Metal bundle runs
-# about 437 KB; the Windows one about 1.5 MB.
-BUNDLE_BYTES=$(wc -c < "$BUNDLE" | tr -d ' ')
-[ "$BUNDLE_BYTES" -ge 200000 ] || {
-  echo "shader bundle is only $BUNDLE_BYTES bytes - it baked as unsupported" >&2; exit 1; }
-echo "   bundle ok: $BUNDLE_BYTES bytes"
+. "$ROOT/tools/_bundle.sh"
+check_bundle "$BUNDLE" 200000
 
 # ---------------------------------------------------------------- web UI
 say "building the control UI"
 ( cd "$ROOT/web" && bun install --frozen-lockfile && bun run build ) | tail -2
 [ -f "$ROOT/web/dist/index.html" ] || { echo "no web/dist produced" >&2; exit 1; }
-
-# ---------------------------------------------------------------- bepinex pin
-say "checking the BepInEx pin"
-( cd "$ROOT/companion-tauri/src-tauri" && cargo test --quiet -- --ignored the_pinned_release_is_still_there )
 
 # ---------------------------------------------------------------- payload
 # Staged under companion-tauri resources so the app ships what Install mod installs.
@@ -93,6 +87,12 @@ Installed by the companion; nothing here is meant to be copied by hand.
 EOF
 echo "   payload ok: $(find "$PAY" -type f | wc -l | tr -d ' ') files"
 bash "$ROOT/tools/check-payload.sh" "$PAY"
+
+# ---------------------------------------------------------------- bepinex pin
+# After the payload: Tauri's build script fails when resources/mod matches no files, and a
+# clean checkout has none.
+say "checking the BepInEx pin"
+( cd "$ROOT/companion-tauri/src-tauri" && cargo test --quiet -- --ignored the_pinned_release_is_still_there )
 
 # ---------------------------------------------------------------- app
 say "building the companion"
