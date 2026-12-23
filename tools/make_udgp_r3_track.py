@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the VelociDrone course for UDGP 2026 R3, a two-storey warehouse whose gates are LED tubes on pillars and drums.
+"""Build the VelociDrone course for UDGP 2026 R3, a two-storey former factory whose gates are LED tubes on pillars and drums.
 
 Every gate is the invisible DefaultSquare (see make_r7_track.py for its measurements), stretched from the light out to the
 next thing the pilot cannot fly through, and from the floor to the ceiling of that storey. The flag-pole prefab R7 uses is
