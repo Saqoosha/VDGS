@@ -47,6 +47,9 @@ echo "== building the page =="
 cp "$ROOT/web/dist/site.html" "$OUT/index.html"
 cp -R "$ROOT/web/dist/assets" "$OUT/assets"
 [ -f "$ROOT/web/dist/favicon.svg" ] && cp "$ROOT/web/dist/favicon.svg" "$OUT/favicon.svg"
+# The social card site.html names. Kept out of web/public so it does not ship inside the
+# in-game UI and the companion, which are built from the same project.
+cp "$ROOT/web/og.jpg" "$OUT/og.jpg"
 # The page asks for /assets and /catalog.json, so this folder has to be the site root -
 # not a subdirectory of one.
 
